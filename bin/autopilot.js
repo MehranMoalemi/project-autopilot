@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+import path from 'node:path';
+import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import process from 'node:process';
+import {apply,rollback,inspect,PACKAGE} from '../src/project.js';
+import {selectNext,recommend,status,milestoneApply,findRegistry,metadata} from '../src/registry.js';
+import {report} from '../src/report.js';
+
+const HELP=`Project Autopilot CLI v${PACKAGE.version}
+
+Usage: autopilot <command> [options]
+
+  init             Initialize a fresh project (refuse overwrite of legacy docs)
+  update           Adopt existing v2–v2.4 or synchronize v3 managed bridge/policy
+  adopt            Alias of update for an older project
+  doctor           Check installation health, registries, policy and warnings
+  status           Read-only project summary
+  next             Read-only next eligible task and recommendation
+  recommend        Recommend Codex or Claude for ONE already-selected --task-id
+  milestone        Plan 1–2 release-quality tasks; --apply required to write
+  report           Build/refresh incremental multi-page HTML + Design System
+  rollback         Revert last managed update, guarded against user edits
+  prompt           Print first-project prompt (append your PROJECT IDEA)
+  version          Show package version
+
+Options: --project <path> (default cwd), --json, --dry-run,
+         --task-id <ID>, --milestone <slug>, --refactor-evidence <text>,
+         --apply (milestone), --gsap-cdn (opt-in network dependency in generated HTML)
+
+Important: upgrading npm dependency and synchronizing project policy are separate:
+  npm install -D ${PACKAGE.name}@latest && npx --no-install autopilot update
+Only npm updates package code; only autopilot update safely updates project bridge.
+`;
+function parse(argv) {
+  const options={};const valueOpts=new Set(['project','task-id','milestone','refactor-evidence']);
+  const flagOpts=new Set(['json','dry-run','apply','gsap-cdn','help']);
+  const positional=[];
+  for(let i=0;i<argv.length;i++) {
+    const arg=argv[i];
+    if(!arg.startsWith('--')){positional.push(arg);continue;}
+    const key=arg.slice(2);
+    if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
+    else if(flagOpts.has(key))options[key]=true;
+    else throw new Error(`Unknown option ${arg}`);
+  }
+  if(positional.length>1)throw new Error('Expected exactly one command');
+  return {command:positional[0]||'help',options};
+}
+function print(v,json) { console.log(json?JSON.stringify(v,null,2):typeof v==='string'?v:JSON.stringify(v,null,2)); }
+export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
+  const {command,options:o}=parse(argv);const root=path.resolve(cwd,o.project||'.');
+  const stringify=!!o.json;
+  switch(command){
+    case 'help':case '--help':console.log(HELP);return;
+    case 'version': console.log(PACKAGE.version);return;
+    case 'prompt': console.log(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../templates/START_PROMPT_FA.md'),'utf8'));return;
+    case 'init':case 'update':case 'adopt':{
+      const r=apply(root,{init:command==='init',dryRun:!!o['dry-run']});print(r,stringify);
+      if(!o['dry-run']&&r.changed) console.log(`Managed policy installed. Canonical project documents and history preserved. Next: ${command==='init'?'Open docs and send START_PROMPT_FA.md':'Continue in Codex/Claude or run autopilot doctor'}`);
+      return;
+    }
+    case 'rollback':print(rollback(root,{dryRun:!!o['dry-run']}),stringify);return;
+    case 'doctor':{
+      const health=inspect(root),r=findRegistry(root),bugs=findRegistry(root,'bug');
+      const issues=[...health.issues];
+      if(['unrecognized','missing'].includes(r.shape))issues.push(`Feature registry shape: ${r.shape}; next/milestone may need native adapter`);
+      if(['unrecognized','missing'].includes(bugs.shape))issues.push(`Bug registry shape: ${bugs.shape}; bug summary may be unavailable`);
+      if(r.shape.startsWith('map'))issues.push('Map-format registry: read-only selection works; generic milestone writes disabled for safety');
+      const result={...health,status:issues.length?'WARN':'PASS',featureSchema:r.shape,bugSchema:bugs.shape,issues};
+      print(result,stringify);if(health.status!=='PASS')process.exitCode=2;return;
+    }
+    case 'status':print(status(root),stringify);return;
+    case 'next':{
+      const r=selectNext(root);const m=recommend(r.task);
+      print(stringify?{...r,recommendation:m}:r.task?`Next: ${r.task.id} — ${r.task.title} | Model: ${m.model} | Reason: ${m.reason}`:`Next: none | Reason: ${r.problem||'No eligible task; check blockers and dependencies'}`,stringify);return;
+    }
+    case 'recommend':{
+      if(!o['task-id'])throw new Error('Provide --task-id already selected by actual task selector');
+      const r=findRegistry(root);const task=r.records.map(metadata).find(t=>t.id===o['task-id']);
+      if(!task)throw new Error(`Task ID not found; refusing invented recommendation: ${o['task-id']}`);
+      const m=recommend(task);
+      print(stringify?{task,...m}:`Next: ${task.id} — ${task.title} | Model: ${m.model} | Reason: ${m.reason}`,stringify);return;
+    }
+    case 'milestone':{
+      if(!o.milestone)throw new Error('Use --milestone NAME');
+      const result=milestoneApply(root,{milestone:o.milestone,evidence:o['refactor-evidence']},{dryRun:!o.apply||!!o['dry-run']});
+      print(result,stringify);return;
+    }
+    case 'report':{
+      if(o['dry-run'])throw new Error('Report does not support --dry-run; it only writes docs/visual-report, never canonical docs');
+      print(report(root,{gsapCdn:!!o['gsap-cdn']}),stringify);return;
+    }
+    default:throw new Error(`Unknown command ${command}. Run autopilot help`);
+  }
+}
+run().catch(e=>{console.error('autopilot: '+e.message);process.exitCode=1;});

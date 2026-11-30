@@ -1,0 +1,52 @@
+{
+  "generator": "project-autopilot-docs-cli",
+  "version": "3",
+  "sources": [
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "hash": "1c8994e3b08599025e0f8a5f4c7f82546ed958ebacf8cbb7d6591efbe20c7e0c"
+    },
+    {
+      "path": "docs/bugs/BUG_REGISTRY.json",
+      "hash": "22e1f103f368454c2b502872f690cd6b233bf818381e069fda8f93e133ac2077"
+    },
+    {
+      "path": "docs/decisions/ADR-001.md",
+      "hash": "c57e8693292667d9a4ca92c530ff194cdc055d763879ffda1d70909baca9a529"
+    },
+    {
+      "path": "docs/DEVELOPMENT_PLAN.md",
+      "hash": "289ec388209c4199b238a21d5f7ea77433cf7c511a3a9f99c9fab45eac8af761"
+    },
+    {
+      "path": "docs/FEATURE_REGISTRY.json",
+      "hash": "5ac4f19efbd16d9bad005b587f0063a5ad18a5ff2bfebe9a302705f3697418db"
+    },
+    {
+      "path": "docs/progress/PROMPT_REPORTS/REPORT_001.md",
+      "hash": "cc8d29fb8b07639b90f7ec3284a6df925dbdfce07a398ab799ea6c475ad3d471"
+    },
+    {
+      "path": "docs/PROJECT_SPECIFICATION.md",
+      "hash": "ed1c3c9a6050e24790fd9b065b1c00c78fec1d65f68dfda6a8c6bf3564e92337"
+    }
+  ],
+  "pages": {
+    "assets/report.css": "edf7f3c68d5ddb0c98b26120ac700f769c473914f9a27fd8518e633f02223ee8",
+    "assets/report.js": "3c1157894d42c96e3e123bdbc3fbcf271b2ab14c22de0d2d5c7a7d21bc317c84",
+    "index.html": "3243a69232969ff055bcbbcfcb40453797195d6bfb560688fe0e6afcc46a961d",
+    "data/summary.json": "0d9235c26b72feb8c1f78ec5a7b2eaf086261d59c5887d543bac8fc56d80f441",
+    "pages/overview.html": "b794b91c31ad88e8f2e9801dcbb5f7ee3119b46e5209be9b8cb7fea8b32655f9",
+    "pages/specification.html": "e9146efd1091ce507a0f578421a037ffc71b824a3588a2258ca25075595e1ac0",
+    "pages/features.html": "c6bb11d760b9bb295c8aaa784766f331ce95305f9a0ed758188896f78cbb74ac",
+    "pages/roadmap.html": "c15f7f0ca1c9c399d820a64b581a57193c6c64a343b177e424071a53a9f35853",
+    "pages/releases.html": "2680768399d32ab956297073d67d6d86cae07e8bdf5de40f788477c32a847b04",
+    "pages/bugs.html": "5aa141d510ff46a7a60c9ece3535a80da53e0b06a2d2b11491e359966e88d0f9",
+    "pages/quality.html": "c85a7e9e3b9ceaad33d8908814034635915eb0d3c12f75f8632fab312a45526a",
+    "pages/architecture.html": "9212373ac3aa66f2f99060d45598bd26b057cd9c5c2a3f9e2c85ec59d0ab5be4",
+    "pages/decisions.html": "42cd3fa337610a2a769ddda542c0de2624988da90be0a5ebf08312faeccfb370",
+    "pages/history.html": "24065a0c59f67ff1d7e5d2d559d7591ec6add679dd80abb2192f6aea2fe7cd81",
+    "pages/sources.html": "5deec0ea567672cf04f6d2dbb35d633a8131a922e791c21103b265d3ea5d1ec9",
+    "design-system/index.html": "7914aafdedc28b0ce21234859c25022a37ee2330f350b9f68c17d480cedbe468"
+  }
+}

@@ -1,0 +1,104 @@
+# Project Autopilot CLI
+
+**Version:** `3.0.0-beta.1` · **Status:** release candidate for local validation, **not yet published** to npm.
+
+A small, dependency-free public npm CLI that brings the Project Autopilot documentation and lean agent-development workflow to new and existing repositories. The CLI stays in `node_modules`; **canonical project documents remain in the project**.
+
+> Package name `project-autopilot-docs-cli` is provisional and has **not** been reserved or checked for availability on npm. Change it (and its references) to a name you control before publishing. Replace publisher, repository, contact, and GitHub workflow placeholders. This package does not invoke Codex or Claude by itself.
+
+## Quick start (after publishing)
+
+```bash
+# New project (also works in Python/Rust/Go repositories with a small npm dev-tool manifest)
+mkdir my-product && cd my-product
+npm init -y
+npm install -D project-autopilot-docs-cli@latest
+npx --no-install autopilot init
+npx --no-install autopilot doctor
+npx --no-install autopilot prompt   # copy/paste the first prompt + full project idea
+```
+
+Open your IDE's Codex/Claude session in the project root and send the supplied `templates/START_PROMPT_FA.md` followed by your entire `PROJECT IDEA`. The first project intake creates the actual requirements and feature IDs; the CLI template does not invent them.
+
+```bash
+# Existing Project Autopilot v2/v2.1/v2.2/v2.3/v2.4
+npm install -D project-autopilot-docs-cli@latest
+npx --no-install autopilot update --dry-run
+npx --no-install autopilot update
+npx --no-install autopilot doctor
+npx --no-install autopilot prompt   # copy/paste the first prompt + full project idea
+```
+
+**Current beta:** until `latest` is published, test with a local npm `.tgz` or, after publication to a `beta` dist-tag, use `@beta` instead of `@latest`.
+
+For **one-command upgrades after publishing**, add to your existing project's `package.json`:
+
+```json
+{
+  "scripts": {
+    "autopilot:upgrade": "npm install -D project-autopilot-docs-cli@latest && autopilot update"
+  }
+}
+```
+
+Then use `npm run autopilot:upgrade`. Unlike `npm update`, installing `@latest` explicitly can cross major SemVer ranges; **review breaking-change notes before doing so**. `autopilot update` syncs managed project policy but does **not** replace canonical registry/spec/history or commit source code. It refuses incompatible managed edits.
+
+### Running straight from this delivered tarball
+
+```bash
+npm install --save-dev ./project-autopilot-docs-cli-3.0.0-beta.1.tgz
+npx --no-install autopilot init   # fresh repo
+# or: npx --no-install autopilot update --dry-run && npx --no-install autopilot update
+```
+
+## Commands
+
+| Command | Purpose | Writes? |
+|---|---|---|
+| `autopilot init` | New repo setup, safe agent bridge and starter docs | Yes; only missing files |
+| `autopilot prompt` | Print first-project prompt to copy/paste | No |
+| `autopilot update --dry-run` | Preview adoption/upgrades without filesystem changes | No |
+| `autopilot update` / `adopt` | Adopt old v2–v2.4 or sync v3 policy/bridge | Only managed files |
+| `autopilot doctor` | Inspect installation integrity and recognized schema | No |
+| `autopilot status` | Registry/state summary | No |
+| `autopilot next [--json]` | Next eligible task, with one cheap Codex/Claude suggestion | No |
+| `autopilot recommend --task-id F-043` | Recommendation for **one** task already chosen by native selector | No |
+| `autopilot milestone --milestone beta-1` | Preview milestone quality tasks (1–2) | No |
+| `autopilot milestone --milestone beta-1 --apply` | Append supported-format milestone tasks | Yes; explicit only |
+| `autopilot report` | Incremental standalone HTML report, Design System and local assets | Only `docs/visual-report` |
+| `autopilot report --gsap-cdn` | Opt into GSAP-on-CDN for entrance animations | Only report folder; HTML loads CDN |
+| `autopilot rollback --dry-run` | See last package-policy update rollback plan | No |
+| `autopilot rollback` | Guarded rollback of last managed change | Yes; preserves user edits |
+
+Use `--project <path>` to point to a different project and `--json` for machine-readable status/next/doctor. All CLI operations are local; no API key or LLM subscription is required.
+
+### Everyday workflow in agent chat
+
+- `continue` or `ادامه بده`: exactly equivalent. Recover the real active/next task, implement a small working slice, do targeted checks, update traceable records and show next task + recommendation in **chat**.
+- `visual report`: explicitly run `autopilot report`. Opens `docs/visual-report/index.html`. Does not run during ordinary `continue`.
+- Major releasable milestone: only evidence-backed refactoring (if justified), then release verification as one or two consecutive tracked tasks. Routine UI/product work should not be slowed by full E2E and elaborate design loops.
+
+The runtime CLI **does not execute AI agents**, override model selection or run in the background. Codex/Claude must observe `AGENTS.md`, perform work within an active session and update the underlying project data.
+
+## Compatibility and safety
+
+- **Legacy adoption:** recognizes v2–v2.4 common `AGENTS.md`, `docs/PROJECT_SPECIFICATION.md`, Feature/Bug Registry and `.agent/state.json`. It **does not** blindly rewrite any of those historical sources, nor erase reports/ADRs or Git changes. The new v3 bridge is an explicitly marked section appended to `AGENTS.md`.
+- **Read-only schema adapters:** support `features`/`tasks` arrays and common maps for status, next, model suggestion and HTML. Unknown schema yields warning/error, not guessed data. For write operations like milestone scheduling, only a supported list format with `F-NNN` IDs is accepted. An existing authoritative task selector should take precedence over a generic one.
+- **Managed update checks:** stored hashes validate only the v3-managed AGENTS block and policy. Changes outside that section are preserved. User edits inside managed assets produce a conflict, not an overwrite.
+- **Rollback:** `.autopilot/backups/<id>/operation.json` records prior file bytes and a before/after hash. Refuses rollback if managed outputs changed. Backups and manifest stay local; do not commit sensitive backups blindly.
+- **No automatic unknown future schema rewrites:** every actual breaking schema change must ship a versioned migrator and tests in that release. A newer unsupported manifest schema fails closed.
+- **Privacy:** `report` excludes common sensitive file names, avoids embedding the archived Master Prompt, HTML-escapes source content, and redacts common credentials. Redaction is **best effort**: inspect output before publishing or sharing. No external scripts are loaded by default. `--gsap-cdn` explicitly enables a third-party CDN request from the viewer's browser.
+- **Security gates:** relevant auth/data/privacy checks and release tests remain mandatory. No invented PASS or RELEASE_READY statuses.
+
+## Developer workflow
+
+```bash
+npm test
+npm run check
+npm pack --dry-run
+npm pack
+# Publish only after editing package metadata, reviewing files and configuring ownership:
+# npm publish --access public --tag beta
+```
+
+See [docs/PUBLISHING.md](docs/PUBLISHING.md) and [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Source is MIT-licensed.

@@ -1,0 +1,46 @@
+{
+  "features": 6,
+  "bugs": 2,
+  "counts": {
+    "VERIFIED": 2,
+    "IN_PROGRESS": 1,
+    "NOT_STARTED": 1,
+    "BLOCKED": 1,
+    "TESTING": 1
+  },
+  "sourceHashes": [
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "hash": "1c8994e3b08599025e0f8a5f4c7f82546ed958ebacf8cbb7d6591efbe20c7e0c"
+    },
+    {
+      "path": "docs/bugs/BUG_REGISTRY.json",
+      "hash": "22e1f103f368454c2b502872f690cd6b233bf818381e069fda8f93e133ac2077"
+    },
+    {
+      "path": "docs/decisions/ADR-001.md",
+      "hash": "c57e8693292667d9a4ca92c530ff194cdc055d763879ffda1d70909baca9a529"
+    },
+    {
+      "path": "docs/DEVELOPMENT_PLAN.md",
+      "hash": "289ec388209c4199b238a21d5f7ea77433cf7c511a3a9f99c9fab45eac8af761"
+    },
+    {
+      "path": "docs/FEATURE_REGISTRY.json",
+      "hash": "5ac4f19efbd16d9bad005b587f0063a5ad18a5ff2bfebe9a302705f3697418db"
+    },
+    {
+      "path": "docs/progress/PROMPT_REPORTS/REPORT_001.md",
+      "hash": "cc8d29fb8b07639b90f7ec3284a6df925dbdfce07a398ab799ea6c475ad3d471"
+    },
+    {
+      "path": "docs/PROJECT_SPECIFICATION.md",
+      "hash": "ed1c3c9a6050e24790fd9b065b1c00c78fec1d65f68dfda6a8c6bf3564e92337"
+    }
+  ],
+  "state": {
+    "phase": "2",
+    "activeTask": null,
+    "nextTask": "F-003"
+  }
+}

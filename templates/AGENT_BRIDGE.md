@@ -1,0 +1,12 @@
+<!-- PROJECT_AUTOPILOT_NPM_V3_START -->
+## Project Autopilot npm — managed agent integration
+
+The project uses the `autopilot` CLI installed as a local development dependency. Canonical project data is in `docs/` and `.agent/state.json`; existing old-version rules remain in force unless they demand unnecessary routine ceremony. Read `.autopilot/POLICY.md` for current delivery workflow. Never treat npm package installation as permission to replace historical docs or source code.
+
+- Commands `continue` and `ادامه بده` in chat have identical meaning: use the real project task selection, minimal relevant context, implement the smallest runnable user-visible slice, risk-based relevant tests, concise factual report. Do not trigger heavy visual reporting on each continue.
+- To choose the next task when needed: `npx --no-install autopilot next --json`; if the repository has a custom authoritative selector, prefer it and use CLI's `recommend --task-id ID` only for model suggestion.
+- After **each completed Task**, end your chat response with `Next: ID — title | Model: Codex/Claude | Reason: one sentence` using the already-selected task only; if none eligible, say so without inventing a task. This recommendation never invokes or switches providers.
+- At a real releasable milestone, register an evidenced refactoring task only if necessary, followed by an applicable release quality-gate task. Required security/privacy/integration/release checks stay mandatory.
+- `visual report` is an explicit on-demand instruction: run `npx --no-install autopilot report` and provide `docs/visual-report/index.html`. Never run it implicitly during ordinary development.
+- For a future package update, install the new published npm version and run `npx --no-install autopilot update`. Do not guess supported schema changes; stop safely if a legacy layout is unrecognized.
+<!-- PROJECT_AUTOPILOT_NPM_V3_END -->
