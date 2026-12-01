@@ -6,7 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/MehranMoalemi/project-autopilot.git"
   },
-  "homepage": "git+https://github.com/MehranMoalemi/project-autopilot.git",
+  "homepage": "https://github.com/MehranMoalemi/project-autopilot.git",
   "bugs": "https://github.com/MehranMoalemi/project-autopilot/issues",
   "type": "module",
   "bin": {
