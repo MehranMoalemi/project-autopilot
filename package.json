@@ -6,7 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/MehranMoalemi/project-autopilot.git"
   },
-  "homepage": "",
+  "homepage": "https://github.com/MehranMoalemi/project-autopilot.git",
   "bugs": "https://github.com/MehranMoalemi/project-autopilot/issues",
   "type": "module",
   "bin": {
@@ -31,10 +31,17 @@
     "CONTRIBUTING.md"
   ],
   "scripts": {
-    "test": "node --test tests/*.test.js",
-    "check": "node --check bin/autopilot.js && node --check src/index.js && node --check src/project.js && node --check src/report.js",
-    "prepack": "npm test && npm run check",
-    "pack:dry": "npm pack --dry-run --json"
+    "test": "node --test",
+    "check": "node --check bin/autopilot.js && node --check src/index.js && node --check src/project.js && node --check src/registry.js && node --check src/report.js",
+    "verify": "npm run test && npm run check && npm pack --dry-run",
+    "prepack": "npm run test && npm run check",
+    "pack:dry": "npm pack --dry-run --json",
+    "sync": "node scripts/workflow.mjs sync",
+    "branch": "node scripts/workflow.mjs branch",
+    "version:beta": "node scripts/workflow.mjs version-beta",
+    "version:stable": "node scripts/workflow.mjs version-stable",
+    "release:beta": "node scripts/workflow.mjs release-beta",
+    "release:stable": "node scripts/workflow.mjs release-stable"
   },
   "keywords": [
     "codex",
