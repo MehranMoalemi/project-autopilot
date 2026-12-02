@@ -2,7 +2,8 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 
 const approvedPackageDocs = new Set(['docs/COMPATIBILITY.md','docs/PUBLISHING.md','docs/README_FA.md','docs/ROOT_OWNERSHIP.md']);
-const sensitiveContent = /(?:PRIVATE_SELF_DOGFOODING_SENTINEL|(?:API_KEY|ACCESS_TOKEN|PASSWORD|SECRET)\s*[:=]\s*["']?[A-Za-z0-9_/-]{16,})/i;
+const sentinel=['PRIVATE','SELF','DOGFOODING','SENTINEL'].join('_');
+const sensitiveContent = new RegExp(`(?:${sentinel}|(?:API_KEY|ACCESS_TOKEN|PASSWORD|SECRET)\\s*[:=]\\s*["']?[A-Za-z0-9_/-]{16,})`,'i');
 
 const privatePath = name => /^(?:\.autopilot\/(?:POLICY\.md$|config\.json$|install\.json$|backups\/|\.update\.lock$)|\.agent\/(?:state\.json$|recovery\/)|docs\/(?:visual-report\/|FEATURE_REGISTRY\.json$|bugs\/BUG_REGISTRY\.json$|progress\/(?:PROJECT_STATUS\.md$|INCOMPLETE_FEATURES\.md$|PROMPT_REPORTS\/)|intake\/ORIGINAL_PROJECT_PROMPT\.md$))/.test(name);
 
