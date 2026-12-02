@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.0-beta.2] - 2026-12-02
+
+### Changed
+- Improved npm release automation with staged publishing.
+- Updated GitHub Actions CI configuration.
+- Temporarily removed macOS from the CI test matrix.
+
 ## 3.0.0-beta.1 — Unpublished preview
 
 - Dependency-first Node CLI, avoiding per-version copied Python scripts.
