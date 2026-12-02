@@ -53,10 +53,15 @@ function htmlPage(label,slug,body,{gsap=false,design=false}={}){
   const addon=gsap?'<script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>':'';
   return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(label)} · Project Atlas</title><link rel="stylesheet" href="../assets/report.css"></head><body><div class="shell"><aside class="sidebar glass"><a class="brand" href="../index.html"><span class="logo">✦</span><span>Project Atlas<br><small class="muted">Autopilot v3</small></span></a><nav aria-label="ناوبری">${nav}<a href="../design-system/index.html" class="${design?'active':''}">Design System</a></nav></aside><main class="main"><header class="top">Project Autopilot / ${esc(label)}</header><div class="hero"><span class="eyebrow">VISUAL INTELLIGENCE · v3</span><h1>${esc(label)}</h1><p>نمای شفاف پروژه، با جزئیات قابل باز شدن و داده‌های واقعی ثبت‌شده</p></div>${body}<footer>Project Atlas · Generated locally · Review for sensitive content before sharing.</footer></main></div>${addon}<script defer src="../assets/report.js"></script></body></html>`;
 }
-export function report(root,{gsapCdn=false}={}){
+export function report(root,{gsapCdn=false,sourceRoot=root}={}){
   root=path.resolve(root);const base=ensureSafe(root,'docs');if(!fs.existsSync(base))throw new Error('docs/ folder missing');
   ensureSafe(root,'docs/visual-report');
-  const docs=walk(base,root);const features=findRegistry(root),bugs=findRegistry(root,'bug'),stat=status(root);
+  const docs=walk(base,root);
+  if (path.resolve(sourceRoot)!==root) {
+    const sourceDocs=path.join(sourceRoot,'docs');
+    if(fs.existsSync(sourceDocs)) docs.push(...walk(sourceDocs,path.resolve(sourceRoot)));
+  }
+  const features=findRegistry(root),bugs=findRegistry(root,'bug'),stat=status(root);
   const data={docs,features,bugs,stat};const out=path.join(base,'visual-report');
   const outputs={'assets/report.css':CSS,'assets/report.js':JS,
     'index.html':'<!doctype html><html lang="fa"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=pages/overview.html"><title>Project Atlas</title></head><body><a href="pages/overview.html">Open report</a></body></html>',

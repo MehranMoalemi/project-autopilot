@@ -111,9 +111,10 @@ function lock(root) {
 }
 export function apply(root, {init=false,dryRun=false}={}) {
   root=path.resolve(root);
-  if (!fs.statSync(root).isDirectory()) throw new Error('Project root must be a directory');
+  if (fs.existsSync(root) && !fs.statSync(root).isDirectory()) throw new Error('Project root must be a directory');
   let p=plan(root,{init});
   if (dryRun) return {changed:false,mode:p.mode,operations:p.actions.map(x=>x.path),needsManifest:p.needsManifest,packageVersion:p.packageVersion};
+  fs.mkdirSync(root,{recursive:true,mode:0o700});
   const unlock=lock(root);
   let written=[];let journal=null;
   try {

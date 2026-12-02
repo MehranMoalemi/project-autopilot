@@ -53,6 +53,12 @@ npx --no-install autopilot init   # fresh repo
 
 ## Commands
 
+For a public source repository, keep operational data outside the checkout with
+`autopilot update --project <checkout> --state-dir <private-directory>`.
+Pass both options to subsequent commands.
+Without `--state-dir`, existing single-root behavior is preserved. See
+[root and file ownership](docs/ROOT_OWNERSHIP.md) for the path contract.
+
 | Command | Purpose | Writes? |
 |---|---|---|
 | `autopilot init` | New repo setup, safe agent bridge and starter docs | Yes; only missing files |

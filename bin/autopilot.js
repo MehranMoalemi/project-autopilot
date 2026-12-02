@@ -6,6 +6,7 @@ import process from 'node:process';
 import {apply,rollback,inspect,PACKAGE} from '../src/project.js';
 import {selectNext,recommend,status,milestoneApply,findRegistry,metadata} from '../src/registry.js';
 import {report} from '../src/report.js';
+import {resolveRoots} from '../src/roots.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -24,7 +25,7 @@ Usage: autopilot <command> [options]
   prompt           Print first-project prompt (append your PROJECT IDEA)
   version          Show package version
 
-Options: --project <path> (default cwd), --json, --dry-run,
+Options: --project <path> (default cwd), --state-dir <external-private-path>, --json, --dry-run,
          --task-id <ID>, --milestone <slug>, --refactor-evidence <text>,
          --apply (milestone), --gsap-cdn (opt-in network dependency in generated HTML)
 
@@ -33,7 +34,7 @@ Important: upgrading npm dependency and synchronizing project policy are separat
 Only npm updates package code; only autopilot update safely updates project bridge.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','task-id','milestone','refactor-evidence']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence']);
   const flagOpts=new Set(['json','dry-run','apply','gsap-cdn','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -49,7 +50,9 @@ function parse(argv) {
 }
 function print(v,json) { console.log(json?JSON.stringify(v,null,2):typeof v==='string'?v:JSON.stringify(v,null,2)); }
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
-  const {command,options:o}=parse(argv);const root=path.resolve(cwd,o.project||'.');
+  const {command,options:o}=parse(argv);
+  const roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
+  const root=roots.stateRoot;
   const stringify=!!o.json;
   switch(command){
     case 'help':case '--help':console.log(HELP);return;
@@ -89,9 +92,19 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     }
     case 'report':{
       if(o['dry-run'])throw new Error('Report does not support --dry-run; it only writes docs/visual-report, never canonical docs');
-      print(report(root,{gsapCdn:!!o['gsap-cdn']}),stringify);return;
+      const result=report(root,{gsapCdn:!!o['gsap-cdn'],sourceRoot:roots.sourceRoot});
+      print(roots.split?{...result,entry:'docs/visual-report/index.html'}:result,stringify);return;
     }
     default:throw new Error(`Unknown command ${command}. Run autopilot help`);
   }
 }
-run().catch(e=>{console.error('autopilot: '+e.message);process.exitCode=1;});
+run().catch(e=>{
+  const index=process.argv.indexOf('--state-dir');
+  const split=index>=0;
+  const safeError=/^(?:Private state directory|Project root|Self-hosting|No managed update|Rollback blocked|Another update lock|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found|Report does not support)/;
+  const message=split && (e.code || !safeError.test(e.message))
+    ? 'Private state operation failed; inspect the local workspace'
+    : e.message;
+  console.error('autopilot: '+message);
+  process.exitCode=1;
+});

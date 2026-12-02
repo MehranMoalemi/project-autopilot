@@ -1,3 +1,19 @@
 
 # macOS
 .DS_Store
+
+# Real local operational output; public templates and examples remain tracked.
+/.autopilot/POLICY.md
+/.autopilot/config.json
+/.autopilot/install.json
+/.autopilot/backups/
+/.autopilot/.update.lock
+/.agent/state.json
+/.agent/recovery/
+/docs/FEATURE_REGISTRY.json
+/docs/bugs/BUG_REGISTRY.json
+/docs/progress/PROJECT_STATUS.md
+/docs/progress/INCOMPLETE_FEATURES.md
+/docs/progress/PROMPT_REPORTS/
+/docs/intake/ORIGINAL_PROJECT_PROMPT.md
+/docs/visual-report/
