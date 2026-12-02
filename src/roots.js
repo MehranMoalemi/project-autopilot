@@ -1,0 +1,60 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+
+function canonical(target) {
+  const absolute = path.resolve(target);
+  let existing = absolute;
+  while (!fs.existsSync(existing)) existing = path.dirname(existing);
+  const real = fs.realpathSync(existing);
+  return path.join(real, path.relative(existing, absolute));
+}
+
+function existingAncestor(target) {
+  let current = target;
+  while (!fs.existsSync(current)) current = path.dirname(current);
+  return current;
+}
+
+function contains(parent, child) {
+  const relative = path.relative(parent, child);
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+function worktrees(source) {
+  try {
+    const listing = execFileSync('git', ['-C', source, 'worktree', 'list', '--porcelain'], {encoding:'utf8',stdio:['ignore','pipe','ignore']});
+    return listing.split('\n').filter(line => line.startsWith('worktree ')).map(line => canonical(line.slice(9)));
+  } catch { return [source]; }
+}
+
+export function resolveRoots(project, stateDir) {
+  if (fs.existsSync(project) && fs.lstatSync(project).isSymbolicLink()) throw new Error('Project root must not be a symlink');
+  const sourceRoot = canonical(project);
+  if (!fs.statSync(sourceRoot).isDirectory()) throw new Error('Project root must be a directory');
+  if (!stateDir) {
+    const ownSource=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+    const packageFile=path.join(sourceRoot,'package.json');
+    let samePackage=false;
+    try { samePackage=JSON.parse(fs.readFileSync(packageFile,'utf8')).name==='project-autopilot-docs-cli'; }
+    catch { /* preserve single-root behavior for unrelated projects */ }
+    if (sourceRoot===ownSource || samePackage) throw new Error('Self-hosting this public source requires --state-dir outside the repository');
+    return {sourceRoot, stateRoot:sourceRoot, split:false};
+  }
+  if (fs.existsSync(stateDir) && fs.lstatSync(stateDir).isSymbolicLink()) throw new Error('Private state directory must not be a symlink');
+  const stateRoot = canonical(stateDir);
+  if (worktrees(sourceRoot).some(tree => contains(tree, stateRoot) || contains(stateRoot, tree))) {
+    throw new Error('Private state directory must not overlap the source or a linked Git worktree');
+  }
+  try {
+    execFileSync('git', ['-C', existingAncestor(stateRoot), 'rev-parse', '--show-toplevel'], {stdio:'ignore'});
+    throw new Error('Private state directory must not be inside a Git repository');
+  } catch (error) {
+    if (error.message === 'Private state directory must not be inside a Git repository') throw error;
+  }
+  if (fs.existsSync(stateRoot) && process.platform !== 'win32' && (fs.statSync(stateRoot).mode & 0o077)) {
+    throw new Error('Private state directory permissions must restrict group and other access');
+  }
+  return {sourceRoot, stateRoot, split:true};
+}
