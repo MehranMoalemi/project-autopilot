@@ -12,7 +12,9 @@ function gitPaths() {
 }
 
 function packagePaths() {
-  const output=execFileSync('npm',['pack','--ignore-scripts','--dry-run','--json'],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
+  const command=process.env.npm_execpath ? process.execPath : 'npm';
+  const args=[...(process.env.npm_execpath?[process.env.npm_execpath]:[]),'pack','--ignore-scripts','--dry-run','--json'];
+  const output=execFileSync(command,args,{encoding:'utf8',stdio:['ignore','pipe','pipe']});
   return JSON.parse(output)[0].files.map(file=>file.path);
 }
 

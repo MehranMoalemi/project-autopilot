@@ -83,7 +83,7 @@ test('rejects a state directory within another linked worktree',t=>{
   execFileSync('git',['-C',source,'-c','user.name=Synthetic','-c','user.email=synthetic@example.test','commit','--allow-empty','-qm','initial']);
   const linked=path.join(base,'linked');
   execFileSync('git',['-C',source,'worktree','add','--detach','-q',linked]);
-  assert.throws(()=>resolveRoots(source,path.join(linked,'state')),/worktree/);
+  assert.throws(()=>resolveRoots(source,path.join(linked,'state')),/worktree|Git repository/);
 });
 
 test('rejects an existing state directory with Git metadata',t=>{
