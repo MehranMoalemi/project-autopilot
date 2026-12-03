@@ -58,3 +58,12 @@ export function resolveRoots(project, stateDir) {
   }
   return {sourceRoot, stateRoot, split:true};
 }
+
+export function isGitCheckout(source) {
+  for (let directory=source; ; directory=path.dirname(directory)) {
+    if (fs.existsSync(path.join(directory,'.git'))) return true;
+    if (path.dirname(directory)===directory) break;
+  }
+  try {execFileSync('git',['-C',source,'rev-parse','--show-toplevel'],{stdio:['ignore','pipe','ignore']});return true;}
+  catch {return false;}
+}

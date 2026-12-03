@@ -1,3 +1,4 @@
+import {isGitCheckout} from './roots.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -47,14 +48,6 @@ function npm(args, cwd) {
 }
 function checkPath(file) {
   if (fs.existsSync(file) && fs.lstatSync(file).isSymbolicLink()) throw new Error('Symlink in npm dependency path is unsupported');
-}
-function isGitCheckout(source) {
-  for (let directory=source; ; directory=path.dirname(directory)) {
-    if (fs.existsSync(path.join(directory,'.git'))) return true;
-    if (path.dirname(directory)===directory) break;
-  }
-  try {execFileSync('git',['-C',source,'rev-parse','--show-toplevel'],{stdio:['ignore','pipe','ignore']});return true;}
-  catch {return false;}
 }
 function workspaceMatches(pattern, relative) {
   const parts=pattern.replace(/^\.\//,'').replace(/\/$/,'').split('/');

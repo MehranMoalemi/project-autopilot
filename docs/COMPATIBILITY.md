@@ -30,3 +30,9 @@ Next selection is a generic fallback. A project's existing authoritative selecto
 ### Version policy
 
 Use SemVer: PATCH fixes without data format changes; MINOR new compatible tools/adapters; MAJOR breaking CLI or schema modifications with explicit migration functions, release notes, and tests. The initial 3.0.0-beta.1 is intentionally prerelease. Future schema migration work must be implemented and regression-tested before claiming support.
+
+## Feature priority and MVP scope
+
+Use the private config's `selection.mode` to opt into `priority` or `mvp-first`. Both respect an optional `selection.milestone` and `selection.allowedIds` list. Keep using the project's authoritative selector for custom policies. The default retains legacy ordering. In MVP mode a REQUIRED task brings its transitive prerequisites into scope. A POST_MVP or excluded prerequisite requires a project decision. Eligible active work takes precedence, then P0 through P3, then UNCLASSIFIED, with registry order breaking ties. Legacy CRITICAL, HIGH, MEDIUM and LOW rank like P0 through P3.
+
+Preview with `autopilot update --migrate-priorities --dry-run`. Review the affected IDs and ambiguities before applying without `--dry-run`. Use the usual private state directory for Git projects. Missing priority and MVP fields receive UNCLASSIFIED. Maps remain read-only. The ordinary update journal retains the original registry bytes. Use `autopilot rollback --dry-run` before rolling back the latest operation. After interruption inspect the private operation journal and current hashes before removing a stale lock or restoring any bytes.

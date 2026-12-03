@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {acquireOperationLock} from './operation-lock.js';
 import {fileJSON,ensureSafe} from './project.js';
 
 const KNOWN = ['features','tasks','items','registry'];
@@ -26,7 +27,43 @@ export function findRegistry(root, kind='feature') {
   return {path:null,raw:null,...adapter(null,kind)};
 }
 function id(x){return String(x.id||x.feature_id||x.task_id||x.bug_id||'').trim();}
-export function metadata(x){return {id:id(x),title:String(x.title||x.name||x.feature||x.summary||id(x)||'Untitled'),status:String(x.status||x.state||'UNKNOWN').toUpperCase(),priority:String(x.priority||'MEDIUM').toUpperCase(),type:String(x.type||x.category||'').toUpperCase(),description:String(x.description||x.summary||'').slice(0,2000),dependencies:Array.isArray(x.dependencies)?x.dependencies:[]};}
+const ranks = new Map(Object.entries({P0:0,P1:1,P2:2,P3:3,CRITICAL:0,HIGH:1,MEDIUM:2,LOW:3}));
+const mvpValues = new Set(['REQUIRED','OPTIONAL','POST_MVP','UNCLASSIFIED']);
+const aliases = ['id','feature_id','task_id','bug_id'];
+
+export function migrationPlan(root) {
+  const registry=findRegistry(root);
+  const {shape,path:rel,raw}=registry;
+  const report={shape,affected:[],ambiguities:[]};
+  if (!registry.write) report.ambiguities.push('Read-only or unsupported registry shape');
+  if (isRecord(raw)) {
+    if (KNOWN.filter(key=>Object.hasOwn(raw,key)).length>1) report.ambiguities.push('Multiple registry collections');
+    for (const key of ['schema_version','schemaVersion','version']) {
+      if (Object.hasOwn(raw,key) && !['2','2.1','2.2','2.3','2.4','3'].includes(String(raw[key])))
+        report.ambiguities.push('Unknown registry version');
+    }
+  }
+  if (['docs/FEATURE_REGISTRY.json','docs/features/FEATURE_REGISTRY.json'].every(p=>fs.existsSync(ensureSafe(root,p)))) report.ambiguities.push('Multiple feature registry files');
+  const seen=new Set();
+  const records=registry.records.map(record=>{
+    if (!isRecord(record)) {report.ambiguities.push('Invalid record');return record;}
+    const ids=aliases.filter(k=>Object.hasOwn(record,k)).map(k=>record[k]);
+    const key=id(record);
+    if (!key || ids.some(v=>v!==key) || seen.has(key)) report.ambiguities.push('Missing, duplicate or conflicting ID');
+    seen.add(key);
+    const missing=['priority','mvp'].filter(k=>!Object.hasOwn(record,k));
+    if (missing.length) report.affected.push({id:key,missing});
+    if ('priority' in record && !ranks.has(record.priority) && record.priority!=='UNCLASSIFIED') report.ambiguities.push(key+' has unknown priority');
+    if ('mvp' in record && !mvpValues.has(record.mvp)) report.ambiguities.push(key+' has unknown MVP value');
+    return {...record,...Object.fromEntries(missing.map(k=>[k,'UNCLASSIFIED']))};
+  });
+  if (report.ambiguities.length || !report.affected.length) return {report};
+  const before=fs.readFileSync(ensureSafe(root,rel));
+  if (JSON.stringify(JSON.parse(before))!==JSON.stringify(raw)) throw new Error('Registry changed during planning');
+  return {report,action:{path:rel,before,after:Buffer.from(JSON.stringify(registry.write(records),null,2)+'\n')}};
+}
+
+export function metadata(x){return {id:id(x),title:String(x.title||x.name||x.feature||x.summary||id(x)||'Untitled'),status:String(x.status||x.state||'UNKNOWN').toUpperCase(),priority:ranks.has(String(x.priority).toUpperCase())?String(x.priority).toUpperCase():'UNCLASSIFIED',mvp:mvpValues.has(x.mvp)?x.mvp:'UNCLASSIFIED',milestone:x.milestone,type:String(x.type||x.category||'').toUpperCase(),description:String(x.description||x.summary||'').slice(0,2000),dependencies:Array.isArray(x.dependencies)?x.dependencies:[]};}
 const GOOD = new Set(['VERIFIED','DONE','COMPLETED','CLOSED','RESOLVED']);
 const CLOSED = new Set([...GOOD,'CANCELLED','DEFERRED','DUPLICATE']);
 const PRIORITY = {'CRITICAL':0,'HIGH':1,'MEDIUM':2,'LOW':3};
@@ -35,6 +72,43 @@ export function selectNext(root) {
   if(r.shape==='unrecognized' || r.shape==='missing')return {task:null,problem:`Unsupported or missing registry (${r.shape})`,shape:r.shape,path:r.path};
   const state=fileJSON(root,'.agent/state.json')||{};
   const active=state.active_task||state.activeTask||null;
+  const policy=fileJSON(root,'.autopilot/config.json')?.selection;
+  if (policy?.mode && policy.mode!=='legacy') {
+    const result={shape:r.shape,path:r.path,active};
+    if (!['priority','mvp-first'].includes(policy.mode)) return {...result,task:null,problem:'Use the configured project selector'};
+    if (policy.allowedIds !== undefined && (!Array.isArray(policy.allowedIds) || policy.allowedIds.some(id=>typeof id!=='string')))
+      return {...result,task:null,problem:'Resolve invalid allowed task IDs in selection policy'};
+    if (r.records.some(t=>!isRecord(t) || ('dependencies' in t && !Array.isArray(t.dependencies)))) return {...result,task:null,problem:'Resolve invalid task or dependency list'};
+    const tasks=r.records.map(metadata);
+    const byId=new Map(tasks.map(t=>[t.id,t]));
+    if (byId.size!==tasks.length || byId.has('')) return {...result,task:null,problem:'Resolve duplicate or missing task IDs'};
+    const allowed=t=>(!policy.milestone || t.milestone===policy.milestone) &&
+      (!policy.allowedIds || (Array.isArray(policy.allowedIds) && policy.allowedIds.includes(t.id)));
+    const candidates=new Set(), visiting=new Set();
+    function visit(task) {
+      if (GOOD.has(task.status) || candidates.has(task.id)) return;
+      if (!allowed(task) || (policy.mode==='mvp-first' && task.mvp==='POST_MVP')) throw new Error('Dependency outside allowed scope: '+task.id);
+      if (visiting.has(task.id)) throw new Error('Resolve dependency cycle at '+task.id);
+      if (CLOSED.has(task.status) || task.status==='BLOCKED') throw new Error('Resolve blocked dependency '+task.id);
+      visiting.add(task.id);
+      for (const dep of task.dependencies) {
+        const key=typeof dep==='string'?dep:dep?.id;
+        if (!byId.has(key)) throw new Error('Resolve missing dependency for '+task.id);
+        visit(byId.get(key));
+      }
+      visiting.delete(task.id);
+      candidates.add(task.id);
+    }
+    try {
+      for (const task of tasks.filter(allowed)) {
+        if (CLOSED.has(task.status) || (policy.mode==='mvp-first'?task.mvp!=='REQUIRED':task.status==='BLOCKED')) continue;
+        visit(task);
+      }
+    } catch (error) {return {...result,task:null,problem:error.message};}
+    const ready=tasks.filter(t=>candidates.has(t.id) && t.dependencies.every(d=>GOOD.has(byId.get(typeof d==='string'?d:d.id)?.status)));
+    ready.sort((a,b)=>(ranks.get(a.priority)??4)-(ranks.get(b.priority)??4));
+    return {...result,task:ready.find(t=>t.id===active)??ready[0]??null,eligible:ready.length,...(!ready.length && {problem:'No eligible work in the configured scope'})};
+  }
   const done=new Set(r.records.filter(x=>GOOD.has(metadata(x).status)).map(id));
   const possibilities=r.records.map((t,index)=>({task:metadata(t),index})).filter(({task})=>{
     if(!task.id || CLOSED.has(task.status)||task.status==='BLOCKED'||task.id===active)return false;
@@ -69,14 +143,16 @@ export function milestonePlan(root,{milestone,evidence}={}) {
   const biggest=Math.max(0,...records.map(x=>Number(id(x).slice(2))));
   if(biggest>1_000_000)throw new Error('Unexpected feature ID range');
   const tasks=[];
-  if(evidence){tasks.push({id:`F-${String(biggest+1).padStart(3,'0')}`,title:`${milestone}: Targeted Refactoring`,type:'MILESTONE_REFACTOR',status:'NOT_STARTED',priority:'HIGH',milestone,description:'Fix only this evidenced technical debt: '+String(evidence).slice(0,500),dependencies:[],acceptance_criteria:['Reproduce/document issue','Make scoped fix','Run targeted regression check']});}
+  if(evidence){tasks.push({id:`F-${String(biggest+1).padStart(3,'0')}`,title:`${milestone}: Targeted Refactoring`,type:'MILESTONE_REFACTOR',status:'NOT_STARTED',priority:'UNCLASSIFIED',mvp:'UNCLASSIFIED',milestone,description:'Fix only this evidenced technical debt: '+String(evidence).slice(0,500),dependencies:[],acceptance_criteria:['Reproduce/document issue','Make scoped fix','Run targeted regression check']});}
   const next=biggest+tasks.length+1;
-  tasks.push({id:`F-${String(next).padStart(3,'0')}`,title:`${milestone}: Release Verification`,type:'MILESTONE_RELEASE_GATE',status:'NOT_STARTED',priority:'HIGH',milestone,dependencies:tasks.length?[tasks[0].id]:[],description:'Verify required build, integration/E2E, security/privacy, accessibility and performance gates as applicable; record PASS/FAIL/NOT_RUN with evidence.',acceptance_criteria:['Run applicable release gates','Record evidence and blockers','Never claim release-ready with unmet mandatory checks']});
+  tasks.push({id:`F-${String(next).padStart(3,'0')}`,title:`${milestone}: Release Verification`,type:'MILESTONE_RELEASE_GATE',status:'NOT_STARTED',priority:'UNCLASSIFIED',mvp:'UNCLASSIFIED',milestone,dependencies:tasks.length?[tasks[0].id]:[],description:'Verify required build, integration/E2E, security/privacy, accessibility and performance gates as applicable; record PASS/FAIL/NOT_RUN with evidence.',acceptance_criteria:['Run applicable release gates','Record evidence and blockers','Never claim release-ready with unmet mandatory checks']});
   return {status:'ready',tasks,path:r.path,updated:r.write([...records,...tasks]),prior:r.raw};
 }
 export function milestoneApply(root,config,{dryRun=true}={}) {
   const p=milestonePlan(root,config);
   if(dryRun||p.status==='already-scheduled')return {status:p.status,tasks:p.tasks};
+  const unlock=acquireOperationLock(path.resolve(root),'milestone');
+  try {
   const file=ensureSafe(path.resolve(root),p.path), before=fs.readFileSync(file);
   if(JSON.stringify(JSON.parse(before))!==JSON.stringify(p.prior))throw new Error('Registry changed during planning');
   const tmp=file+`.milestone-${process.pid}.tmp`;
@@ -85,4 +161,5 @@ export function milestoneApply(root,config,{dryRun=true}={}) {
     fs.renameSync(tmp,file);
   } finally {if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
   return {status:'applied',tasks:p.tasks};
+  } finally {unlock();}
 }
