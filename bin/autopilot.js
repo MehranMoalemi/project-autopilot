@@ -7,6 +7,7 @@ import {apply,rollback,inspect,PACKAGE} from '../src/project.js';
 import {selectNext,recommend,status,milestoneApply,findRegistry,metadata} from '../src/registry.js';
 import {report} from '../src/report.js';
 import {resolveRoots} from '../src/roots.js';
+import {documentationPlan} from '../src/documentation.js';
 import {upgrade} from '../src/upgrade.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
@@ -17,6 +18,7 @@ Usage: autopilot <command> [options]
   update           Adopt existing v2–v2.4 or synchronize v3 managed bridge/policy
   adopt            Alias of update for an older project
   doctor           Check installation health, registries, policy and warnings
+  documentation-plan Preview records for --event no-change|task-completed|specification-changed|milestone
   status           Read-only project summary
   next             Read-only next eligible task and recommendation
   recommend        Recommend Codex or Claude for ONE already-selected --task-id
@@ -36,7 +38,7 @@ Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event']);
   const flagOpts=new Set(['json','dry-run','apply','gsap-cdn','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -91,6 +93,7 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       const result={...health,status:issues.length?'WARN':'PASS',featureSchema:r.shape,bugSchema:bugs.shape,issues};
       print(result,stringify);if(health.status!=='PASS')process.exitCode=2;return;
     }
+    case 'documentation-plan':print(documentationPlan(root,o.event),stringify);return;
     case 'status':print(status(root),stringify);return;
     case 'next':{
       const r=selectNext(root);const m=recommend(r.task);

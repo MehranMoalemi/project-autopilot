@@ -68,7 +68,7 @@ function initialFiles() {
     'docs/bugs/BUG_REGISTRY.json':JSON.stringify({schema_version:'3',bugs:[]},null,2)+'\n',
     '.agent/state.json':JSON.stringify({phase:'0',active_task:null,next_task:null},null,2)+'\n',
     'docs/progress/PROJECT_STATUS.md':'# Project Status\n\nInitial intake pending; no feature has been verified.\n',
-    'docs/progress/INCOMPLETE_FEATURES.md':'# Incomplete Features\n\nKeep this synchronized with actual evidence and registry.\n',
+    'docs/progress/INCOMPLETE_FEATURES.md':'# Incomplete Features\n\nDerived from the registry. Refresh according to project reporting policy.\n',
     'docs/intake/.gitkeep':'', 'docs/decisions/.gitkeep':'', 'docs/progress/PROMPT_REPORTS/.gitkeep':'',
   };
 }
@@ -94,7 +94,11 @@ export function plan(root, {init=false}={}) {
   if (oldPolicy && !existing) throw new Error('Existing unmanaged .autopilot/POLICY.md: refuse overwrite');
   if (!oldPolicy || !policy.equals(oldPolicy)) actions.push({path:MANAGED_POLICY,before:oldPolicy,after:policy});
   const config='.autopilot/config.json';
-  if (!read(root,config)) actions.push({path:config,before:null,after:Buffer.from(JSON.stringify({schema_version:1,profile:'lean',preferred_model:null,report:{gsap_cdn:false}},null,2)+'\n')});
+  if (!read(root,config)) {
+    const freshInit = init && mode==='new' && !Object.keys(initialFiles()).some(file =>
+      fs.existsSync(ensureSafe(root,file)));
+    actions.push({path:config,before:null,after:Buffer.from(JSON.stringify({schema_version:1,profile:'lean',...(freshInit?{documentation:{mode:'lean'}}:{}),preferred_model:null,report:{gsap_cdn:false}},null,2)+'\n')});
+  }
   if (mode==='new') {
     for (const [file,body] of Object.entries(initialFiles())) if (!read(root,file)) actions.push({path:file,before:null,after:Buffer.from(body)});
   }

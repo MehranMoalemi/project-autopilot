@@ -17,3 +17,12 @@ The external state directory must be outside the source checkout and all its lin
 The privacy gate checks the actual Git index and npm's dry-run file list independently. It blocks known operational paths, unreviewed `docs/` package entries, generated managed `AGENTS.md` content, and a narrow set of high-confidence secret patterns. It cannot infer whether arbitrary prose or source code is confidential; review all new public files and diffs before committing or publishing. The gate does not inspect remote Git history, external artifacts, or data copied to GitHub by other tools. Files ignored by Git can still be packed by npm and are therefore checked against the npm file list. An OS-level filesystem race or a privileged actor changing paths during an operation is outside the split-root guarantee.
 
 For a public project, use a local directory outside any repository, for example `autopilot update --project <checkout> --state-dir <private-directory>`. Run `doctor`, `next`, `milestone`, `report` and `rollback` with the same two roots. Store the private directory with restricted local access and do not attach it to public CI or issue/PR/release automation.
+
+For a new project initialized with `init`, the user-owned state config starts with
+`"documentation": {"mode": "lean"}`. Adoption and ordinary updates preserve existing behavior.
+To opt in, edit that key in the existing config. `standard` adds milestone summaries;
+`comprehensive` adds detailed task evidence. The managed policy contains the ownership
+and trigger table. Agents can inspect suggested records with
+`autopilot documentation-plan --event task-completed --json` using the usual roots.
+`records: null` delegates to existing rules. The preview is read-only and optional when
+the authoritative context is already loaded.
