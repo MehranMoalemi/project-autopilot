@@ -75,7 +75,8 @@ test('parent interruption closes IPC and leaves the operation locked for recover
       process.once('disconnect',()=>{
         let accepted=false;
         try {acquireOperationLock(process.cwd(),'update',grant,process.cwd());accepted=true;} catch {}
-        fs.writeFileSync('result',String(accepted));
+        fs.writeFileSync('result.tmp',String(accepted));
+        fs.renameSync('result.tmp','result');
       });
       process.send('ready');
     });`);
