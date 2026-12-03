@@ -124,6 +124,11 @@ test('rollback after new init removes added skeleton and bridge',t=>{
   assert.equal(fs.existsSync(path.join(root,'docs/PROJECT_SPECIFICATION.md')),false);
   assert.equal(fs.existsSync(path.join(root,'AGENTS.md')),false);
 });
+test('rollback without installation leaves project filesystem untouched',t=>{
+  const root=temp(t);
+  assert.throws(()=>rollback(root),/No managed update/);
+  assert.equal(fs.existsSync(path.join(root,'.autopilot')),false);
+});
 test('dry-run does not touch filesystem at all',t=>{
   const root=legacy(t);const prior=fs.readdirSync(root).sort().join(',');
   apply(root,{dryRun:true});assert.equal(fs.readdirSync(root).sort().join(','),prior);

@@ -9,6 +9,6 @@ This package has **not been published** by ChatGPT. Name `project-autopilot-docs
 5. Publish beta with authenticated npm account: `npm publish --access public --tag beta`. Check `npm view <name> versions --json`. Publish stable later after wider beta verification; never reuse an existing name+version.
 6. Configure npm Trusted Publishing (GitHub Actions/GitLab CI) with actual repository and identities. With a matching repository URL and supported workflow, npm can attach provenance attestation. Do not put long-lived npm tokens in public CI when trusted publishing is possible. See current [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/).
 7. On each release, bump version, add migration step/tests for *any* intentional changes to canonical file schemas, update changelog, run rollback tests, publish the package and update project policies via `autopilot update`.
-8. Example one-command project-level script: `npm install -D <YOUR_NAME>@latest && autopilot update`. Note `npm update` obeys project's SemVer range; `npm install @latest` explicitly requests newest stable including possible major changes. Preserve backups and inspect release notes.
+8. For supported direct npm dependencies, use `autopilot upgrade --dry-run` and then `autopilot upgrade`. Review release notes and the private recovery journal if a stage fails; npm and managed-file rollback remain separate.
 
 **No `postinstall` scripts** are used: package installation itself never modifies the developer's repository. All project writes require explicit CLI commands.

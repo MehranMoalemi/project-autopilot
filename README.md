@@ -31,17 +31,14 @@ npx --no-install autopilot prompt   # copy/paste the first prompt + full project
 
 **Current beta:** until `latest` is published, test with a local npm `.tgz` or, after publication to a `beta` dist-tag, use `@beta` instead of `@latest`.
 
-For **one-command upgrades after publishing**, add to your existing project's `package.json`:
+For supported direct npm installations, preview and run a guarded upgrade:
 
-```json
-{
-  "scripts": {
-    "autopilot:upgrade": "npm install -D project-autopilot-docs-cli@latest && autopilot update"
-  }
-}
+```bash
+autopilot upgrade --dry-run
+autopilot upgrade
 ```
 
-Then use `npm run autopilot:upgrade`. Unlike `npm update`, installing `@latest` explicitly can cross major SemVer ranges; **review breaking-change notes before doing so**. `autopilot update` syncs managed project policy but does **not** replace canonical registry/spec/history or commit source code. It refuses incompatible managed edits.
+For a Git checkout, add `--state-dir <external-private-path>` to both commands. The installed version determines the default stable or beta channel. Use `--version <exact-version>` for an intentional channel or major change. See [guarded upgrade and recovery](docs/UPGRADE.md). npm installation and managed-file migration are separate operations; there is no atomic rollback.
 
 ### Running straight from this delivered tarball
 
@@ -64,6 +61,8 @@ Without `--state-dir`, existing single-root behavior is preserved. See
 | `autopilot init` | New repo setup, safe agent bridge and starter docs | Yes; only missing files |
 | `autopilot prompt` | Print first-project prompt to copy/paste | No |
 | `autopilot update --dry-run` | Preview adoption/upgrades without filesystem changes | No |
+| `autopilot upgrade --dry-run` | Resolve exact npm target and preview without local writes | No |
+| `autopilot upgrade` | Install exact npm target, run target CLI update and doctor | Yes |
 | `autopilot update` / `adopt` | Adopt old v2–v2.4 or sync v3 policy/bridge | Only managed files |
 | `autopilot doctor` | Inspect installation integrity and recognized schema | No |
 | `autopilot status` | Registry/state summary | No |

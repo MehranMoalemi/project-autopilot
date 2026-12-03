@@ -31,21 +31,16 @@ npx --no-install autopilot prompt
 
 **دقت:** فایل اصلی `AGENTS.md` قبل از نصب ممکن است قواعد v2/v2.4 داشته باشد. قواعد جدید برای حذف وسواس روتین اضافه می‌شوند، اما Gateهای واقعی امنیت/Release پابرجا هستند.
 
-## آپدیت تک‌دستوری در آینده
+## ارتقای امن npm
 
-در `package.json` پروژه خودت یک بار این script را قرار بده:
-
-```json
-"autopilot:upgrade": "npm install -D project-autopilot-docs-cli@latest && autopilot update"
-```
-
-از آن پس:
+برای نصب مستقیم محلی با npm:
 
 ```bash
-npm run autopilot:upgrade
+autopilot upgrade --dry-run
+autopilot upgrade
 ```
 
-نیازی به دریافت ZIP و کپی اسکریپت Migration نیست. **اما Migrationهای Schema واقعاً ناسازگار همچنان باید در نسخه جدید پکیج توسعه و تست شوند.** اگر Schema سفارشی پروژه ناشناخته بود، ابزار به‌صورت امن متوقف می‌شود.
+در مخزن Git، به هر دو دستور `--state-dir <مسیر-خصوصی-بیرون-مخزن>` اضافه کن. کانال پیش‌فرض از نسخهٔ نصب‌شده تعیین می‌شود. برای تغییر عمدی کانال یا major از `--version` با نسخهٔ دقیق استفاده کن. نصب npm و migration دو مرحلهٔ مستقل‌اند و rollback اتمیک ندارند. راهنمای [Upgrade و Recovery](UPGRADE.md) را بخوان.
 
 ## سایر فرمان‌ها
 
