@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {acquireOperationLock} from './operation-lock.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PACKAGE = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -103,19 +104,13 @@ export function plan(root, {init=false}={}) {
   const needsManifest = !existing || actions.length>0 || existing.packageVersion!==packageVersion;
   return {mode,old:existing,actions,needsManifest,nextManaged,packageVersion};
 }
-function lock(root) {
-  const rel='.autopilot/.update.lock';const p=ensureSafe(root,rel);
-  fs.mkdirSync(path.dirname(p),{recursive:true});
-  try {const fd=fs.openSync(p,'wx',0o600);fs.writeFileSync(fd,`${process.pid}\n`);fs.closeSync(fd);} catch(e){if(e.code==='EEXIST')throw new Error('Another update lock exists; inspect .autopilot/.update.lock before retrying');throw e;}
-  return ()=>{try { fs.unlinkSync(p); } catch { /* do not mask errors */ }};
-}
-export function apply(root, {init=false,dryRun=false}={}) {
+export function apply(root, {init=false,dryRun=false,grant,sourceRoot}={}) {
   root=path.resolve(root);
   if (fs.existsSync(root) && !fs.statSync(root).isDirectory()) throw new Error('Project root must be a directory');
   let p=plan(root,{init});
   if (dryRun) return {changed:false,mode:p.mode,operations:p.actions.map(x=>x.path),needsManifest:p.needsManifest,packageVersion:p.packageVersion};
   fs.mkdirSync(root,{recursive:true,mode:0o700});
-  const unlock=lock(root);
+  const unlock=acquireOperationLock(root,init?'init':'update',grant,sourceRoot);
   let written=[];let journal=null;
   try {
     p=plan(root,{init});
@@ -141,7 +136,11 @@ export function apply(root, {init=false,dryRun=false}={}) {
   } finally {unlock();}
 }
 export function rollback(root, {dryRun=false}={}) {
-  root=path.resolve(root);const m=json(root,MANIFEST);
+  root=path.resolve(root);
+  if (!json(root,MANIFEST)?.lastOperation) throw new Error('No managed update available to roll back');
+  const unlock=dryRun?null:acquireOperationLock(root,'rollback');
+  try {
+  const m=json(root,MANIFEST);
   if (!m?.lastOperation) throw new Error('No managed update available to roll back');
   const op=json(root,m.lastOperation);
   if (!op?.changed || op.packageVersion!==m.packageVersion) throw new Error('Invalid rollback journal');
@@ -156,8 +155,6 @@ export function rollback(root, {dryRun=false}={}) {
   }
   if (conflicts.length) throw new Error('Rollback blocked to preserve edits: '+conflicts.join('; '));
   if (dryRun) return {changed:false,restores:op.changed.map(a=>a.path),priorVersion:op.priorManifest?.packageVersion||null};
-  const unlock=lock(root);
-  try {
     // Safely restore just managed section in AGENTS; preserve any unrelated edits.
     for(const a of [...op.changed].reverse()) {
       if (a.path==='AGENTS.md') {
@@ -174,7 +171,7 @@ export function rollback(root, {dryRun=false}={}) {
     const record = {...op,rolledBackAt:new Date().toISOString()};
     write(root,m.lastOperation,Buffer.from(JSON.stringify(record,null,2)+'\n'));
     return {changed:true,restored:op.changed.map(a=>a.path),priorVersion:op.priorManifest?.packageVersion||null};
-  } finally {unlock();}
+  } finally {unlock?.();}
 }
 export function inspect(root) {
   root=path.resolve(root);const m=json(root,MANIFEST);const issues=[];
