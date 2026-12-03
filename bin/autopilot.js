@@ -7,6 +7,7 @@ import {apply,rollback,inspect,PACKAGE} from '../src/project.js';
 import {selectNext,recommend,status,milestoneApply,findRegistry,metadata} from '../src/registry.js';
 import {report} from '../src/report.js';
 import {resolveRoots} from '../src/roots.js';
+import {upgrade} from '../src/upgrade.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -22,19 +23,20 @@ Usage: autopilot <command> [options]
   milestone        Plan 1–2 release-quality tasks; --apply required to write
   report           Build/refresh incremental multi-page HTML + Design System
   rollback         Revert last managed update, guarded against user edits
+  upgrade          Resolve and install an exact npm version, then migrate safely
   prompt           Print first-project prompt (append your PROJECT IDEA)
   version          Show package version
 
 Options: --project <path> (default cwd), --state-dir <external-private-path>, --json, --dry-run,
+         --version <exact-version> or --channel stable|beta (upgrade),
          --task-id <ID>, --milestone <slug>, --refactor-evidence <text>,
          --apply (milestone), --gsap-cdn (opt-in network dependency in generated HTML)
 
-Important: upgrading npm dependency and synchronizing project policy are separate:
-  npm install -D ${PACKAGE.name}@latest && npx --no-install autopilot update
-Only npm updates package code; only autopilot update safely updates project bridge.
+Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
+See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel']);
   const flagOpts=new Set(['json','dry-run','apply','gsap-cdn','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -59,11 +61,27 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     case 'version': console.log(PACKAGE.version);return;
     case 'prompt': console.log(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../templates/START_PROMPT_FA.md'),'utf8'));return;
     case 'init':case 'update':case 'adopt':{
-      const r=apply(root,{init:command==='init',dryRun:!!o['dry-run']});print(r,stringify);
-      if(!o['dry-run']&&r.changed) console.log(`Managed policy installed. Canonical project documents and history preserved. Next: ${command==='init'?'Open docs and send START_PROMPT_FA.md':'Continue in Codex/Claude or run autopilot doctor'}`);
+      let grant;
+      if (process.env.AUTOPILOT_UPDATE_IPC==='1') {
+        if (!process.connected || command!=='update' || o['dry-run']) throw new Error('Invalid upgrade handoff');
+        grant=await new Promise((resolve,reject)=>{
+          const disconnected=()=>reject(new Error('Upgrade parent disconnected'));
+          process.once('disconnect',disconnected);
+          process.once('message',message=>{process.off('disconnect',disconnected);resolve(message);});
+        });
+        if (!grant?.payload || !grant.signature) throw new Error('Invalid upgrade handoff');
+      }
+      const r=apply(root,{grant,sourceRoot:roots.sourceRoot,init:command==='init',dryRun:!!o['dry-run']});print(r,stringify);
+      if(!o['dry-run']&&r.changed&&!stringify) console.log(`Managed policy installed. Canonical project documents and history preserved. Next: ${command==='init'?'Open docs and send START_PROMPT_FA.md':'Continue in Codex/Claude or run autopilot doctor'}`);
       return;
     }
     case 'rollback':print(rollback(root,{dryRun:!!o['dry-run']}),stringify);return;
+    case 'upgrade':{
+      const localPackage=path.join(roots.sourceRoot,'node_modules',PACKAGE.name);
+      const runningPackage=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+      if (!fs.existsSync(localPackage) || fs.realpathSync(localPackage)!==fs.realpathSync(runningPackage)) throw new Error('Upgrade must run from the project-local installed CLI');
+      print(await upgrade(roots,{dryRun:!!o['dry-run'],version:o.version,channel:o.channel}),stringify);return;
+    }
     case 'doctor':{
       const health=inspect(root),r=findRegistry(root),bugs=findRegistry(root,'bug');
       const issues=[...health.issues];
@@ -101,7 +119,7 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
 run().catch(e=>{
   const index=process.argv.indexOf('--state-dir');
   const split=index>=0;
-  const safeError=/^(?:Private state directory|Project root|Self-hosting|No managed update|Rollback blocked|Another update lock|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found|Report does not support)/;
+  const safeError=/^(?:Private state directory|Private upgrade journal|Project root|Self-hosting|No managed update|Rollback blocked|Another operation lock|Incomplete upgrade|Automatic upgrade|Unsupported package manager|npm workspaces|Upgrade requires|Upgrade must|Installed package|Installed target|Local package|Non-registry|Managed-file conflict|Symlink in npm|Expected an exact|--version|--channel|Registry|Downgrade|Major upgrade|Implicit|Target release|Target CLI|Target update preview|Unable to resolve|npm install failed|package\.json or package-lock\.json|Report does not support|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found)/;
   const message=split && (e.code || !safeError.test(e.message))
     ? 'Private state operation failed; inspect the local workspace'
     : e.message;
