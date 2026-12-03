@@ -7,7 +7,9 @@
 /.autopilot/config.json
 /.autopilot/install.json
 /.autopilot/backups/
+/.autopilot/upgrade/
 /.autopilot/.update.lock
+/.autopilot/.update.lock.handoff
 /.agent/state.json
 /.agent/recovery/
 /docs/FEATURE_REGISTRY.json
