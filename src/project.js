@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {isGitCheckout} from './roots.js';
+import {migrationPlan} from './registry.js';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {acquireOperationLock} from './operation-lock.js';
@@ -56,7 +58,7 @@ function replaceBridge(original, content) {
 }
 export function detect(root) {
   if (read(root, MANIFEST)) return 'managed';
-  if (read(root, 'docs/PROJECT_SPECIFICATION.md') || read(root,'docs/FEATURE_REGISTRY.json') || read(root,'AGENTS.md')) return 'legacy';
+  if (read(root, 'docs/PROJECT_SPECIFICATION.md') || read(root,'docs/FEATURE_REGISTRY.json') || read(root,'docs/features/FEATURE_REGISTRY.json') || read(root,'AGENTS.md')) return 'legacy';
   return 'new';
 }
 function initialFiles() {
@@ -64,7 +66,7 @@ function initialFiles() {
     'docs/PROJECT_SPECIFICATION.md':'# Project Specification\n\nStatus: INTAKE_REQUIRED\n\nPopulate with all real requirements, stable feature IDs, acceptance criteria, risk/security/NFR, dependencies, and evidence. Do not remove historical requirements.\n',
     'docs/DEVELOPMENT_PLAN.md':'# Development Plan\n\n## Phase 0 — Intake\nCapture requirements once; ship the first runnable vertical slice as quickly as reasonable.\n\n## Release Milestones\nAt a real releasable milestone, optionally register evidence-backed refactoring and a mandatory scoped release quality gate.\n',
     'docs/ARCHITECTURE.md':'# Minimal Architecture\n\nDefine only necessary components, boundaries, data flows and security assumptions for the first working vertical slice.\n',
-    'docs/FEATURE_REGISTRY.json':JSON.stringify({schema_version:'3',features:[]},null,2)+'\n',
+    'docs/FEATURE_REGISTRY.json':JSON.stringify({schema_version:'3',classification_defaults:{priority:'UNCLASSIFIED',mvp:'UNCLASSIFIED'},features:[]},null,2)+'\n',
     'docs/bugs/BUG_REGISTRY.json':JSON.stringify({schema_version:'3',bugs:[]},null,2)+'\n',
     '.agent/state.json':JSON.stringify({phase:'0',active_task:null,next_task:null},null,2)+'\n',
     'docs/progress/PROJECT_STATUS.md':'# Project Status\n\nInitial intake pending; no feature has been verified.\n',
@@ -108,17 +110,30 @@ export function plan(root, {init=false}={}) {
   const needsManifest = !existing || actions.length>0 || existing.packageVersion!==packageVersion;
   return {mode,old:existing,actions,needsManifest,nextManaged,packageVersion};
 }
-export function apply(root, {init=false,dryRun=false,grant,sourceRoot}={}) {
+export function apply(root, {init=false,dryRun=false,grant,sourceRoot,migratePriorities=false}={}) {
   root=path.resolve(root);
   if (fs.existsSync(root) && !fs.statSync(root).isDirectory()) throw new Error('Project root must be a directory');
-  let p=plan(root,{init});
-  if (dryRun) return {changed:false,mode:p.mode,operations:p.actions.map(x=>x.path),needsManifest:p.needsManifest,packageVersion:p.packageVersion};
+  if (migratePriorities && isGitCheckout(root)) throw new Error('Registry migration requires private state outside Git');
+  function updatePlan() {
+    const planned=plan(root,{init});
+    if (!migratePriorities) return planned;
+    const {report,action}=migrationPlan(root);
+    planned.migration=report;
+    if (report.ambiguities.length && !dryRun) throw new Error('Registry migration refused: '+report.ambiguities.join(', '));
+    if (action) {planned.actions.push(action);planned.needsManifest=true;}
+    return planned;
+  }
+  let p=updatePlan();
+  if (migratePriorities && !p.needsManifest && !dryRun) return {changed:false,operations:[],migration:p.migration};
+  if (dryRun) return {changed:false,migration:p.migration,mode:p.mode,operations:p.actions.map(x=>x.path),needsManifest:p.needsManifest,packageVersion:p.packageVersion};
   fs.mkdirSync(root,{recursive:true,mode:0o700});
   const unlock=acquireOperationLock(root,init?'init':'update',grant,sourceRoot);
   let written=[];let journal=null;
   try {
-    p=plan(root,{init});
-    if (!p.needsManifest) return {changed:false,mode:p.mode,operations:[],packageVersion:p.packageVersion};
+    const original=migratePriorities && p.actions.find(a=>a.before && a.path.endsWith('FEATURE_REGISTRY.json'));
+    p=updatePlan();
+    if (original && !original.before.equals(read(root,original.path) || Buffer.alloc(0))) throw new Error('Registry changed during planning');
+    if (!p.needsManifest) return {changed:false,migration:p.migration,mode:p.mode,operations:[],packageVersion:p.packageVersion};
     const id= new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomBytes(4).toString('hex');
     const journalRel=`.autopilot/backups/${id}/operation.json`;
     const history={id,packageVersion:p.packageVersion,priorManifest:p.old,changed:p.actions.map(a=>({path:a.path,beforeExists:a.before!==null,beforeBase64:a.before?.toString('base64')||null,beforeHash:a.before?sha(a.before):null,afterHash:sha(a.after)}))};
@@ -131,7 +146,7 @@ export function apply(root, {init=false,dryRun=false,grant,sourceRoot}={}) {
     }
     const install={schemaVersion:1,packageVersion:p.packageVersion,installedAt:new Date().toISOString(),managed:p.nextManaged,lastOperation:journalRel,detectedSource:p.mode};
     write(root,MANIFEST,Buffer.from(JSON.stringify(install,null,2)+'\n'));
-    return {changed:true,mode:p.mode,operations:p.actions.map(a=>a.path),journal:journalRel,packageVersion:p.packageVersion};
+    return {changed:true,migration:p.migration,mode:p.mode,operations:p.actions.map(a=>a.path),journal:journalRel,packageVersion:p.packageVersion};
   } catch(e) {
     for (const a of [...written].reverse()) {
       try {const current=read(root,a.path);if (current && sha(current)===sha(a.after)) a.before===null?remove(root,a.path):write(root,a.path,a.before);} catch { /* leave journal for safe recovery */ }

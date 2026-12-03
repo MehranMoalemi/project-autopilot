@@ -15,6 +15,7 @@ const HELP=`Project Autopilot CLI v${PACKAGE.version}
 Usage: autopilot <command> [options]
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
+  update --migrate-priorities [--dry-run]  Fill missing registry classifications
   update           Adopt existing v2–v2.4 or synchronize v3 managed bridge/policy
   adopt            Alias of update for an older project
   doctor           Check installation health, registries, policy and warnings
@@ -39,7 +40,7 @@ See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event']);
-  const flagOpts=new Set(['json','dry-run','apply','gsap-cdn','help']);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
@@ -58,6 +59,8 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
   const root=roots.stateRoot;
   const stringify=!!o.json;
+  const migratePriorities=!!o['migrate-priorities'];
+  if (migratePriorities && command!=='update') throw new Error('Registry migration requires update');
   switch(command){
     case 'help':case '--help':console.log(HELP);return;
     case 'version': console.log(PACKAGE.version);return;
@@ -73,7 +76,7 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
         });
         if (!grant?.payload || !grant.signature) throw new Error('Invalid upgrade handoff');
       }
-      const r=apply(root,{grant,sourceRoot:roots.sourceRoot,init:command==='init',dryRun:!!o['dry-run']});print(r,stringify);
+      const r=apply(root,{grant,migratePriorities,sourceRoot:roots.sourceRoot,init:command==='init',dryRun:!!o['dry-run']});print(r,stringify);
       if(!o['dry-run']&&r.changed&&!stringify) console.log(`Managed policy installed. Canonical project documents and history preserved. Next: ${command==='init'?'Open docs and send START_PROMPT_FA.md':'Continue in Codex/Claude or run autopilot doctor'}`);
       return;
     }
