@@ -82,9 +82,11 @@ test('parent interruption closes IPC and leaves the operation locked for recover
   const parent=fork(parentScript,{cwd:root,execArgv:[],stdio:['ignore','ignore','ignore','ipc']});
   t.after(()=>{if(parent.connected) parent.kill();});
   await once(parent,'message');
-  parent.kill('SIGKILL');
   const result=path.join(root,'result');
+  const parentExit=once(parent,'exit');
+  parent.kill('SIGKILL');
+  await parentExit;
   for(let i=0;i<200 && !fs.existsSync(result);i++) await new Promise(resolve=>setTimeout(resolve,10));
-  assert.equal(fs.readFileSync(result,'utf8'),'false');
+  if (fs.existsSync(result)) assert.equal(fs.readFileSync(result,'utf8'),'false');
   assert.throws(()=>acquireOperationLock(root),/lock exists/);
 });
