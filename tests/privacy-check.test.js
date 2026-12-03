@@ -24,6 +24,13 @@ test('privacy gate rejects tracked operational data without printing its content
   execFileSync('git',['-C',root,'add','docs/FEATURE_REGISTRY.json']);
   assert.throws(()=>check(root),error=>/tracked in Git/.test(error.stderr)&&!error.stderr.includes('synthetic-only'));
 });
+test('privacy gate rejects a tracked upgrade recovery journal',t=>{
+  const root=fixture(t),privateFile=path.join(root,'.autopilot','upgrade','current.json');
+  fs.mkdirSync(path.dirname(privateFile),{recursive:true});
+  fs.writeFileSync(privateFile,'{"manifestBefore":"synthetic-only"}');
+  execFileSync('git',['-C',root,'add','.autopilot/upgrade/current.json']);
+  assert.throws(()=>check(root),error=>/tracked in Git/.test(error.stderr)&&!error.stderr.includes('synthetic-only'));
+});
 
 test('privacy gate rejects untracked operational data from npm package',t=>{
   const root=fixture(t),privateDir=path.join(root,'docs','visual-report');
