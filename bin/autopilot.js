@@ -145,7 +145,8 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       if(o['dry-run'])throw new Error('Report does not support --dry-run; it only writes docs/visual-report, never canonical docs');
       const output=configValue(root,'report.output',o.output)[1]??'docs/visual-report';
       const result=report(root,{gsapCdn:!!o['gsap-cdn'],sourceRoot:roots.sourceRoot,output});
-      print(roots.split?{...result,entry:path.relative(root,result.entry),output:path.relative(root,path.dirname(result.entry))}:{...result,output:path.dirname(result.entry)},stringify);return;
+      const relative=value=>path.relative(root,value).split(path.sep).join('/');
+      print(roots.split?{...result,entry:relative(result.entry),output:relative(path.dirname(result.entry))}:{...result,output:path.dirname(result.entry)},stringify);return;
     }
     default:throw new Error(`Unknown command ${command}. Run autopilot help`);
   }

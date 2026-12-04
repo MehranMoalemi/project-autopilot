@@ -21,10 +21,10 @@ function fixture(t) {
 test('default and custom private report outputs regenerate without touching source',t=>{
   const f=fixture(t),before=fs.readdirSync(f.source);
   const first=f.run(['report']);
-  assert.equal(first.output,path.join('docs','visual-report'));
+  assert.equal(first.output,'docs/visual-report');
   assert.equal(f.run(['report']).changed,0);
   const custom=f.run(['report','--output','reports/custom']);
-  assert.equal(custom.output,path.join('reports','custom'));
+  assert.equal(custom.output,'reports/custom');
   assert.ok(fs.existsSync(path.join(f.state,custom.entry)));
   assert.deepEqual(fs.readdirSync(f.source),before);
 });
@@ -32,8 +32,8 @@ test('mapped state and configured output honor explicit CLI precedence',t=>{
   const f=fixture(t);
   f.run(['config','set','report.output','reports/configured']);
   const mapped=args=>JSON.parse(execFileSync(process.execPath,[cli,...args,'--project',f.source,'--json'],{encoding:'utf8',env:f.env}));
-  assert.equal(mapped(['report']).output,path.join('reports','configured'));
-  assert.equal(mapped(['report','--output','reports/explicit']).output,path.join('reports','explicit'));
+  assert.equal(mapped(['report']).output,'reports/configured');
+  assert.equal(mapped(['report','--output','reports/explicit']).output,'reports/explicit');
   assert.equal(fs.existsSync(path.join(f.source,'reports')),false);
 });
 test('unknown and modified files refuse overwrite; stage residue preserves old report',t=>{
@@ -64,4 +64,32 @@ test('legacy valid default report remains regenerable in a Git checkout',t=>{
   report(root);
   execFileSync('git',['init','-q',root]);
   assert.doesNotThrow(()=>report(root));
+});
+test('unknown empty directories are preserved and block replacement',t=>{
+  const f=fixture(t);report(f.state);
+  const extra=path.join(f.state,'docs/visual-report/user-folder');fs.mkdirSync(extra);
+  assert.throws(()=>report(f.state),/unknown directories/);
+  assert.ok(fs.existsSync(extra));
+});
+test('failed staging rename restores previous report and retry detects interrupted state',t=>{
+  const f=fixture(t);report(f.state);
+  const out=path.join(f.state,'docs/visual-report'),before=fs.readFileSync(path.join(out,'manifest.json'));
+  fs.appendFileSync(path.join(f.state,'docs/PROJECT_SPECIFICATION.md'),'Changed');
+  const rename=fs.renameSync;
+  fs.renameSync=(from,to)=>{if(from===out+'.stage')throw new Error('injected rename failure');return rename(from,to);};
+  try {assert.throws(()=>report(f.state),/injected/);}finally{fs.renameSync=rename;}
+  assert.deepEqual(fs.readFileSync(path.join(out,'manifest.json')),before);
+  assert.ok(fs.existsSync(out+'.stage'));
+  assert.throws(()=>report(f.state),/stage directory may be incomplete/);
+});
+test('backup cleanup failure preserves both valid reports and blocks retry',t=>{
+  const f=fixture(t);report(f.state);
+  const out=path.join(f.state,'docs/visual-report'),before=fs.readFileSync(path.join(out,'manifest.json'));
+  fs.appendFileSync(path.join(f.state,'docs/PROJECT_SPECIFICATION.md'),'Changed');
+  const remove=fs.rmSync;
+  fs.rmSync=(file,...args)=>{if(file===out+'.backup')throw new Error('injected cleanup failure');return remove(file,...args);};
+  try {assert.throws(()=>report(f.state),/injected/);}finally{fs.rmSync=remove;}
+  assert.deepEqual(fs.readFileSync(path.join(out+'.backup','manifest.json')),before);
+  assert.ok(fs.existsSync(path.join(out,'index.html')));
+  assert.throws(()=>report(f.state),/previous report/);
 });

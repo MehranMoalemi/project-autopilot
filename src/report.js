@@ -85,7 +85,7 @@ export function report(root,{gsapCdn=false,sourceRoot=root,output='docs/visual-r
   const manifest={generator:'project-autopilot-docs-cli',version:'3',sources:docs.map(x=>({path:x.path,hash:x.hash})),pages:Object.fromEntries(Object.entries(outputs).map(([k,v])=>[k,sha(v)]))};
   const stage=ensureSafe(root,relative+'.stage'),backup=ensureSafe(root,relative+'.backup');
   try {
-    if(fs.existsSync(stage)||fs.existsSync(backup))throw new Error('Interrupted report generation; inspect stage and backup directories before retrying');
+    if(fs.existsSync(stage)||fs.existsSync(backup))throw new Error('Interrupted report generation: leave all copies intact. The .backup directory holds the previous report; validate its manifest hashes before restoring it to the output path when output is absent. If output exists, validate it before manually removing .backup. The .stage directory may be incomplete; never restore it without validating every manifest hash. Resolve these directories manually before retrying.');
     if(fs.existsSync(out)){
       const old=fs.readFileSync(ensureSafe(root,path.join(relative,'manifest.json')),'utf8');
       const owner=JSON.parse(old);
@@ -95,7 +95,11 @@ export function report(root,{gsapCdn=false,sourceRoot=root,output='docs/visual-r
       function collect(directory){for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
         const file=path.join(directory,entry.name);ensureSafe(root,path.relative(root,file));
         if(entry.isSymbolicLink())throw new Error('Report output contains a symlink');
-        if(entry.isDirectory())collect(file);else if(entry.isFile())files.push(path.relative(out,file).split(path.sep).join('/'));else throw new Error('Unsupported report output entry');
+        if(entry.isDirectory()){
+          const prefix=path.relative(out,file).split(path.sep).join('/')+'/';
+          if(!Object.keys(owner.pages).some(name=>name.startsWith(prefix)))throw new Error('Report output contains unknown directories');
+          collect(file);
+        }else if(entry.isFile())files.push(path.relative(out,file).split(path.sep).join('/'));else throw new Error('Unsupported report output entry');
       }}
       collect(out);
       if(files.length!==known.size||files.some(file=>!known.has(file)))throw new Error('Report output contains unknown files');
