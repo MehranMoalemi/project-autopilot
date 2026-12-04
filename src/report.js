@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {sha,readText,ensureSafe,fileJSON} from './project.js';
+import {isGitCheckout} from './roots.js';
+import {acquireOperationLock} from './operation-lock.js';
 import {findRegistry,metadata,status} from './registry.js';
 
 const PAGES=['overview','specification','features','roadmap','releases','bugs','quality','architecture','decisions','history','sources'];
@@ -8,12 +10,12 @@ const LABELS={overview:'نمای کلی',specification:'نیازمندی‌ها'
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sensitive=/(\.env|secret|credential|private|session|password|token|keychain)/i;
 const protect=t=>String(t).replace(/(?:sk-[a-zA-Z0-9_-]{12,}|Bearer\s+[a-z0-9._~+/-]{8,})/gi,'[REDACTED]').replace(/\b(api[_ -]?key|password|access[_ -]?token|secret)\b\s*[:=]\s*["']?[^\s"']+/gim,'$1=[REDACTED]');
-function walk(dir,base,files=[],max=1500) {
+function walk(dir,base,files=[],max=1500,exclude) {
   if(files.length>=max||!fs.existsSync(dir))return files;
   for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
     if(files.length>=max)break;
-    const p=path.join(dir,e.name);if(e.isSymbolicLink())continue;
-    if(e.isDirectory()){if(['visual-report','node_modules','.git'].includes(e.name)||sensitive.test(e.name))continue;walk(p,base,files,max);}
+    const p=path.join(dir,e.name);if(e.isSymbolicLink()||p===exclude)continue;
+    if(e.isDirectory()){if(['visual-report','node_modules','.git'].includes(e.name)||sensitive.test(e.name))continue;walk(p,base,files,max,exclude);}
     else if(e.isFile() && /\.(md|json|txt|yaml|yml)$/i.test(e.name) && !sensitive.test(e.name)){
       const st=fs.statSync(p);if(st.size>1024*1024)continue;
       const bytes=fs.readFileSync(p);const rel=path.relative(base,p).split(path.sep).join('/');
@@ -53,29 +55,65 @@ function htmlPage(label,slug,body,{gsap=false,design=false}={}){
   const addon=gsap?'<script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>':'';
   return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(label)} · Project Atlas</title><link rel="stylesheet" href="../assets/report.css"></head><body><div class="shell"><aside class="sidebar glass"><a class="brand" href="../index.html"><span class="logo">✦</span><span>Project Atlas<br><small class="muted">Autopilot v3</small></span></a><nav aria-label="ناوبری">${nav}<a href="../design-system/index.html" class="${design?'active':''}">Design System</a></nav></aside><main class="main"><header class="top">Project Autopilot / ${esc(label)}</header><div class="hero"><span class="eyebrow">VISUAL INTELLIGENCE · v3</span><h1>${esc(label)}</h1><p>نمای شفاف پروژه، با جزئیات قابل باز شدن و داده‌های واقعی ثبت‌شده</p></div>${body}<footer>Project Atlas · Generated locally · Review for sensitive content before sharing.</footer></main></div>${addon}<script defer src="../assets/report.js"></script></body></html>`;
 }
-export function report(root,{gsapCdn=false,sourceRoot=root}={}){
+export function report(root,{gsapCdn=false,sourceRoot=root,output='docs/visual-report'}={}){
   root=path.resolve(root);const base=ensureSafe(root,'docs');if(!fs.existsSync(base))throw new Error('docs/ folder missing');
-  ensureSafe(root,'docs/visual-report');
-  const docs=walk(base,root);
+  if(typeof output!=='string'||!output.trim()||path.isAbsolute(output)||path.win32.isAbsolute(output)||
+     output.split(/[\\/]/).includes('..')||(process.platform!=='win32'&&output.includes('\\')))throw new Error('Report output must be a relative private directory');
+  const out=ensureSafe(root,output);
+  const relative=path.relative(root,out);
+  const defaultOutput=path.join(base,'visual-report');
+  if(!relative||relative.split(path.sep).some(part=>['.autopilot','.agent','node_modules'].includes(part))||out===base||base.startsWith(out+path.sep)||
+     (out!==defaultOutput&&out.startsWith(defaultOutput+path.sep)))throw new Error('Report output overlaps protected state');
+  if((isGitCheckout(out)&&(
+       out!==defaultOutput||!fs.existsSync(out)))||
+     (isGitCheckout(root)&&(
+       out!==defaultOutput||!fs.existsSync(out))))throw new Error('Report output must remain outside a Git checkout');
+  const docs=walk(base,root,[],1500,out);
   if (path.resolve(sourceRoot)!==root) {
     const sourceDocs=path.join(sourceRoot,'docs');
     if(fs.existsSync(sourceDocs)) docs.push(...walk(sourceDocs,path.resolve(sourceRoot)));
   }
   const features=findRegistry(root),bugs=findRegistry(root,'bug'),stat=status(root);
-  const data={docs,features,bugs,stat};const out=path.join(base,'visual-report');
+  const data={docs,features,bugs,stat};
   const outputs={'assets/report.css':CSS,'assets/report.js':JS,
     'index.html':'<!doctype html><html lang="fa"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=pages/overview.html"><title>Project Atlas</title></head><body><a href="pages/overview.html">Open report</a></body></html>',
     'data/summary.json':JSON.stringify({features:stat.features,bugs:stat.bugs,counts:stat.byStatus,sourceHashes:docs.map(d=>({path:d.path,hash:d.hash})),state:stat.state},null,2)};
   for(const p of PAGES) outputs[`pages/${p}.html`]=htmlPage(LABELS[p],p,pageData(p,data),{gsap:gsapCdn});
   outputs['design-system/index.html']=htmlPage('Design System','design-system',DESIGN,{gsap:gsapCdn,design:true});
+  const unlock=acquireOperationLock(root,'report');
   let changed=0,unchanged=0;
-  for (const [rel,s] of Object.entries(outputs)){
-    const dest=ensureSafe(root,path.join('docs/visual-report',rel));fs.mkdirSync(path.dirname(dest),{recursive:true});
-    if(fs.existsSync(dest)&&sha(fs.readFileSync(dest))===sha(s)){unchanged++;continue;}
-    fs.writeFileSync(dest,s,'utf8');changed++;
-  }
   const manifest={generator:'project-autopilot-docs-cli',version:'3',sources:docs.map(x=>({path:x.path,hash:x.hash})),pages:Object.fromEntries(Object.entries(outputs).map(([k,v])=>[k,sha(v)]))};
-  const mp=ensureSafe(root,'docs/visual-report/manifest.json');const ms=JSON.stringify(manifest,null,2)+'\n';
-  if(!fs.existsSync(mp)||fs.readFileSync(mp,'utf8')!==ms)fs.writeFileSync(mp,ms);
-  return {entry:path.join(out,'index.html'),changed,unchanged,sources:docs.length,warning:'Review generated HTML for sensitive data before sharing; reported test results are not independently verified.'};
+  const stage=ensureSafe(root,relative+'.stage'),backup=ensureSafe(root,relative+'.backup');
+  try {
+    if(fs.existsSync(stage)||fs.existsSync(backup))throw new Error('Interrupted report generation; inspect stage and backup directories before retrying');
+    if(fs.existsSync(out)){
+      const old=fs.readFileSync(ensureSafe(root,path.join(relative,'manifest.json')),'utf8');
+      const owner=JSON.parse(old);
+      if(owner.generator!==manifest.generator||!owner.pages||typeof owner.pages!=='object')throw new Error('Report output is not owned by Autopilot');
+      const known=new Set([...Object.keys(owner.pages),'manifest.json']);
+      const files=[];
+      function collect(directory){for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
+        const file=path.join(directory,entry.name);ensureSafe(root,path.relative(root,file));
+        if(entry.isSymbolicLink())throw new Error('Report output contains a symlink');
+        if(entry.isDirectory())collect(file);else if(entry.isFile())files.push(path.relative(out,file).split(path.sep).join('/'));else throw new Error('Unsupported report output entry');
+      }}
+      collect(out);
+      if(files.length!==known.size||files.some(file=>!known.has(file)))throw new Error('Report output contains unknown files');
+      for(const [file,hash] of Object.entries(owner.pages))if(sha(fs.readFileSync(ensureSafe(root,path.join(relative,file))))!==hash)throw new Error('Report output contains user-modified files');
+      for(const [file,body] of Object.entries(outputs)){
+        if(owner.pages[file]===sha(body))unchanged++;else changed++;
+      }
+      if(changed===0&&old===JSON.stringify(manifest,null,2)+'\n')return {entry:path.join(out,'index.html'),changed,unchanged,sources:docs.length,warning:'Review generated HTML for sensitive data before sharing; reported test results are not independently verified.'};
+    }else changed=Object.keys(outputs).length;
+    fs.mkdirSync(path.dirname(out),{recursive:true,mode:0o700});
+    fs.mkdirSync(stage,{mode:0o700});
+    for(const [file,body] of Object.entries(outputs)){
+      const dest=ensureSafe(root,path.join(relative+'.stage',file));fs.mkdirSync(path.dirname(dest),{recursive:true,mode:0o700});fs.writeFileSync(dest,body,{mode:0o600});
+    }
+    fs.writeFileSync(path.join(stage,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{mode:0o600});
+    if(fs.existsSync(out))fs.renameSync(out,backup);
+    try {fs.renameSync(stage,out);}catch(error){if(fs.existsSync(backup))fs.renameSync(backup,out);throw error;}
+    if(fs.existsSync(backup))fs.rmSync(backup,{recursive:true});
+    return {entry:path.join(out,'index.html'),changed,unchanged,sources:docs.length,warning:'Review generated HTML for sensitive data before sharing; reported test results are not independently verified.'};
+  }finally{unlock();}
 }

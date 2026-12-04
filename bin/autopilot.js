@@ -10,6 +10,7 @@ import {resolveRoots} from '../src/roots.js';
 import {verificationPlan} from '../src/verification.js';
 import {documentationPlan} from '../src/documentation.js';
 import {upgrade} from '../src/upgrade.js';
+import {configValue} from '../src/config.js';
 import {config} from '../src/config.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
@@ -27,7 +28,7 @@ Usage: autopilot <command> [options]
   next             Read-only next eligible task and recommendation
   recommend        Recommend Codex or Claude for ONE already-selected --task-id
   milestone        Plan 1–2 release-quality tasks; --apply required to write
-  report           Build/refresh incremental multi-page HTML + Design System
+  report [--output <directory>]  Build/refresh a private HTML report
   rollback         Revert last managed update, guarded against user edits
   upgrade          Resolve and install an exact npm version, then migrate safely
   config show|get|set|unset  Read or edit private project configuration
@@ -36,7 +37,7 @@ Usage: autopilot <command> [options]
 
 Options: --project <path> (default cwd), --state-dir <external-private-path>, --json, --dry-run,
          --version <exact-version> or --channel stable|beta (upgrade),
-         --task-id <ID>, --milestone <slug>, --refactor-evidence <text>,
+         --task-id <ID>, --milestone <slug>, --refactor-evidence <text>, --output <private-directory>,
          --config-value <key=value> (config show/get override),
          --apply (milestone), --gsap-cdn (opt-in network dependency in generated HTML)
 
@@ -44,7 +45,7 @@ Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output']);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -142,8 +143,9 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     }
     case 'report':{
       if(o['dry-run'])throw new Error('Report does not support --dry-run; it only writes docs/visual-report, never canonical docs');
-      const result=report(root,{gsapCdn:!!o['gsap-cdn'],sourceRoot:roots.sourceRoot});
-      print(roots.split?{...result,entry:'docs/visual-report/index.html'}:result,stringify);return;
+      const output=configValue(root,'report.output',o.output)[1]??'docs/visual-report';
+      const result=report(root,{gsapCdn:!!o['gsap-cdn'],sourceRoot:roots.sourceRoot,output});
+      print(roots.split?{...result,entry:path.relative(root,result.entry),output:path.relative(root,path.dirname(result.entry))}:{...result,output:path.dirname(result.entry)},stringify);return;
     }
     default:throw new Error(`Unknown command ${command}. Run autopilot help`);
   }
