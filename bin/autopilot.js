@@ -14,6 +14,7 @@ import {upgrade} from '../src/upgrade.js';
 import {configValue} from '../src/config.js';
 import {config} from '../src/config.js';
 import {registryAdd} from '../src/registry-add.js';
+import {contextPlan} from '../src/context-plan.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -27,6 +28,7 @@ Usage: autopilot <command> [options]
   verification-plan  Preview checks for --risk TYPE [--minimum-risk TYPE] [--boundary incremental|pr|release|publication]
   documentation-plan Preview records for --event no-change|task-completed|specification-changed|milestone
   status           Read-only project summary
+  context-plan     Read-only task context preview [--task-id ID] [--max-files N] [--max-bytes N]
   registry add --from <private-json-file> [--dry-run]  Add tasks privately
   registry undo [--dry-run]  Restore last addition if unchanged
   next             Read-only next eligible task and recommendation
@@ -49,7 +51,7 @@ Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes']);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -84,6 +86,13 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const migratePriorities=!!o['migrate-priorities'];
   if (migratePriorities && command!=='update') throw new Error('Registry migration requires update');
   switch(command){
+    case 'context-plan':{
+      const plan=contextPlan(roots,{taskId:o['task-id'],maxFiles:o['max-files'],maxBytes:o['max-bytes']});
+      print(stringify?plan:[`Context: ${plan.task?.id??'none'} — ${plan.ready?'READY FOR AGENT REVIEW':'BLOCKED'}`,
+        `Planned: ${plan.total?.files??0} files / ${plan.total?.bytes??0} bytes; limits ${plan.limits.files} / ${plan.limits.bytes}`,
+        ...[...plan.required,...plan.optional].map(e=>`${e.included?'INCLUDED':'NOT_INCLUDED'} ${e.resource} (${e.bytes} bytes; ${e.contentRead?'content read':'metadata only'})`),
+        ...plan.blockers.map(b=>`BLOCKER: ${b}`),...plan.warnings.map(w=>`WARNING: ${w}`)].join('\n'),stringify);return;
+    }
     case 'registry':
       if(args.length!==1||!['add','undo'].includes(args[0]))throw new Error('Use registry add --from FILE or registry undo');
       print(registryAdd(root,{from:o.from,dryRun:!!o['dry-run'],undo:args[0]==='undo'}),stringify);return;

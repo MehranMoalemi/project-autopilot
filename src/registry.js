@@ -69,11 +69,11 @@ export function metadata(x){return {id:id(x),title:String(x.title||x.name||x.fea
 const GOOD = new Set(['VERIFIED','DONE','COMPLETED','CLOSED','RESOLVED']);
 const CLOSED = new Set([...GOOD,'CANCELLED','DEFERRED','DUPLICATE']);
 const PRIORITY = {'CRITICAL':0,'HIGH':1,'MEDIUM':2,'LOW':3};
-export function selectNext(root, r=findRegistry(root)) {
+export function selectNext(root, r=findRegistry(root), context) {
   if(r.shape==='unrecognized' || r.shape==='missing')return {task:null,problem:`Unsupported or missing registry (${r.shape})`,shape:r.shape,path:r.path};
-  const state=fileJSON(root,'.agent/state.json')||{};
+  const state=context?context.state:fileJSON(root,'.agent/state.json')||{};
   const active=state.active_task||state.activeTask||null;
-  const policy=configValue(root,'selection')[1];
+  const policy=context?context.policy:configValue(root,'selection')[1];
   if (policy?.mode && policy.mode!=='legacy') {
     const result={shape:r.shape,path:r.path,active};
     if (!['priority','mvp-first'].includes(policy.mode)) return {...result,task:null,problem:'Use the configured project selector'};
