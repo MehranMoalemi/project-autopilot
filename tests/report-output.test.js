@@ -34,7 +34,27 @@ test('mapped state and configured output honor explicit CLI precedence',t=>{
   const mapped=args=>JSON.parse(execFileSync(process.execPath,[cli,...args,'--project',f.source,'--json'],{encoding:'utf8',env:f.env}));
   assert.equal(mapped(['report']).output,'reports/configured');
   assert.equal(mapped(['report','--output','reports/explicit']).output,'reports/explicit');
+  f.run(['config','unset','report.output']);
+  assert.equal(mapped(['report']).output,'docs/visual-report');
+  assert.ok(fs.existsSync(path.join(f.state,'reports/configured/index.html')));
   assert.equal(fs.existsSync(path.join(f.source,'reports')),false);
+});
+test('CLI legacy Git default stays in project and explicit default is not implicit',t=>{
+  const f=fixture(t);fs.mkdirSync(path.join(f.source,'docs'));execFileSync('git',['init','-q',f.source]);
+  const env={...f.env};delete env.AUTOPILOT_REPORT_OUTPUT;
+  const run=args=>JSON.parse(execFileSync(process.execPath,[cli,'report','--project',f.source,'--json',...args],{env,encoding:'utf8'}));
+  assert.equal(run([]).entry,path.join(f.source,'docs/visual-report/index.html'));
+  assert.equal(run([]).changed,0);
+  assert.throws(()=>run(['--output','docs/visual-report']));
+  assert.ok(fs.existsSync(path.join(f.source,'docs/visual-report/manifest.json')));
+  assert.equal(fs.existsSync(path.join(f.state,'docs/visual-report')),false);
+});
+test('malformed ownership manifest blocks regeneration without replacing files',t=>{
+  const f=fixture(t);report(f.state);
+  const out=path.join(f.state,'docs/visual-report'),index=fs.readFileSync(path.join(out,'index.html'));
+  fs.writeFileSync(path.join(out,'manifest.json'),'{broken');
+  assert.throws(()=>report(f.state));
+  assert.deepEqual(fs.readFileSync(path.join(out,'index.html')),index);
 });
 test('unknown and modified files refuse overwrite; stage residue preserves old report',t=>{
   const f=fixture(t);f.run(['report','--output','reports/custom']);
@@ -55,9 +75,13 @@ test('traversal, symlink and operational roots are rejected before writes',t=>{
   for(const output of ['../outside','C:\\outside','.autopilot/reports','reports/custom'])assert.throws(()=>f.run(['report','--output',output]));
   assert.deepEqual(fs.readdirSync(outside),[]);
 });
-test('existing source Git checkout cannot receive report output',t=>{
+test('implicit legacy Git default works while explicit output stays restricted',t=>{
   const f=fixture(t);fs.mkdirSync(path.join(f.source,'docs'));execFileSync('git',['init','-q',f.source]);
-  assert.throws(()=>report(f.source),/outside a Git checkout/);
+  assert.ok(report(f.source).changed>0);
+  assert.equal(report(f.source).changed,0);
+  assert.throws(()=>report(f.source,{output:'reports/custom'}),/outside a Git checkout/);
+  assert.throws(()=>report(f.source,{output:'docs/visual-report'}),/outside a Git checkout/);
+  assert.throws(()=>report(f.source,{sourceRoot:f.state}),/outside a Git checkout/);
 });
 test('legacy valid default report remains regenerable in a Git checkout',t=>{
   const f=fixture(t),root=f.state;
