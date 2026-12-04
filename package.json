@@ -33,7 +33,7 @@
   ],
   "scripts": {
     "test": "node --test",
-    "check": "node --check bin/autopilot.js && node --check src/index.js && node --check src/project.js && node --check src/roots.js && node --check src/registry.js && node --check src/report.js && node --check src/operation-lock.js && node --check src/upgrade.js && node --check src/config.js",
+    "check": "node --check bin/autopilot.js && node --check src/index.js && node --check src/project.js && node --check src/roots.js && node --check src/registry.js && node --check src/report.js && node --check src/report-open.js && node --check src/operation-lock.js && node --check src/upgrade.js && node --check src/config.js",
     "verify": "npm run test && npm run check && npm run privacy:check && npm pack --ignore-scripts --dry-run",
     "prepack": "npm run test && npm run check && npm run privacy:check",
     "privacy:check": "node scripts/privacy-check.mjs",
