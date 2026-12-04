@@ -10,6 +10,7 @@ import {resolveRoots} from '../src/roots.js';
 import {verificationPlan} from '../src/verification.js';
 import {documentationPlan} from '../src/documentation.js';
 import {upgrade} from '../src/upgrade.js';
+import {config} from '../src/config.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -29,19 +30,21 @@ Usage: autopilot <command> [options]
   report           Build/refresh incremental multi-page HTML + Design System
   rollback         Revert last managed update, guarded against user edits
   upgrade          Resolve and install an exact npm version, then migrate safely
+  config show|get|set|unset  Read or edit private project configuration
   prompt           Print first-project prompt (append your PROJECT IDEA)
   version          Show package version
 
 Options: --project <path> (default cwd), --state-dir <external-private-path>, --json, --dry-run,
          --version <exact-version> or --channel stable|beta (upgrade),
          --task-id <ID>, --milestone <slug>, --refactor-evidence <text>,
+         --config-value <key=value> (config show/get override),
          --apply (milestone), --gsap-cdn (opt-in network dependency in generated HTML)
 
 Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value']);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -52,12 +55,12 @@ function parse(argv) {
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if(positional.length>1)throw new Error('Expected exactly one command');
-  return {command:positional[0]||'help',options};
+  if(positional.length>1 && positional[0]!=='config')throw new Error('Expected exactly one command');
+  return {command:positional[0]||'help',args:positional.slice(1),options};
 }
 function print(v,json) { console.log(json?JSON.stringify(v,null,2):typeof v==='string'?v:JSON.stringify(v,null,2)); }
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
-  const {command,options:o}=parse(argv);
+  const {command,args,options:o}=parse(argv);
   const roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
   const root=roots.stateRoot;
   const stringify=!!o.json;
@@ -66,6 +69,26 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   switch(command){
     case 'help':case '--help':console.log(HELP);return;
     case 'version': console.log(PACKAGE.version);return;
+    case 'config':{
+      const [action,key,raw]=args;
+      if(!['show','get','set','unset'].includes(action)||
+         (action==='show'&&args.length!==1)||(action==='get'&&args.length!==2)||
+         (action==='unset'&&args.length!==2)||(action==='set'&&args.length!==3))throw new Error('Use config show|get <key>|set <key> <value>|unset <key>');
+      let value=raw;
+      if(action==='set'){try{value=JSON.parse(raw);}catch{/* treat as a string */}}
+      const overrides={};
+      if(o['config-value']){
+        if(!['show','get'].includes(action))throw new Error('--config-value requires config show or get');
+        const index=o['config-value'].indexOf('=');
+        if(index<1)throw new Error('Use --config-value key=value');
+        const name=o['config-value'].slice(0,index),rawValue=o['config-value'].slice(index+1);
+        let parsed=rawValue;try{parsed=JSON.parse(rawValue);}catch{/* string */}
+        const names=name.split('.');let target=overrides;
+        for(const part of names.slice(0,-1)){if(!/^[a-zA-Z][\w-]*$/.test(part))throw new Error('Invalid configuration key');target=target[part]??={};}
+        target[names.at(-1)]=parsed;
+      }
+      print(config(roots,action,key,value,overrides),stringify);return;
+    }
     case 'prompt': console.log(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../templates/START_PROMPT_FA.md'),'utf8'));return;
     case 'init':case 'update':case 'adopt':{
       let grant;

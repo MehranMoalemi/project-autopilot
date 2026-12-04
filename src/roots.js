@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {mappedState} from './config.js';
 
 function canonical(target) {
   const absolute = path.resolve(target);
@@ -34,6 +35,8 @@ export function resolveRoots(project, stateDir) {
   const sourceRoot = canonical(project);
   if (!fs.statSync(sourceRoot).isDirectory()) throw new Error('Project root must be a directory');
   if (!stateDir) {
+    const mapped=mappedState(sourceRoot);
+    if(mapped)return resolveRoots(sourceRoot,mapped);
     const ownSource=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
     const packageFile=path.join(sourceRoot,'package.json');
     let samePackage=false;

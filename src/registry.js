@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {acquireOperationLock} from './operation-lock.js';
 import {fileJSON,ensureSafe} from './project.js';
+import {configValue} from './config.js';
 
 const KNOWN = ['features','tasks','items','registry'];
 function isRecord(x){return x!==null && typeof x==='object' && !Array.isArray(x);}
@@ -72,7 +73,7 @@ export function selectNext(root) {
   if(r.shape==='unrecognized' || r.shape==='missing')return {task:null,problem:`Unsupported or missing registry (${r.shape})`,shape:r.shape,path:r.path};
   const state=fileJSON(root,'.agent/state.json')||{};
   const active=state.active_task||state.activeTask||null;
-  const policy=fileJSON(root,'.autopilot/config.json')?.selection;
+  const policy=configValue(root,'selection')[1];
   if (policy?.mode && policy.mode!=='legacy') {
     const result={shape:r.shape,path:r.path,active};
     if (!['priority','mvp-first'].includes(policy.mode)) return {...result,task:null,problem:'Use the configured project selector'};
