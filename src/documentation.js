@@ -1,4 +1,4 @@
-import {fileJSON} from './project.js';
+import {configValue} from './config.js';
 
 // Suggestions are conditional on changed facts. Project rules determine actual writes.
 export function documentationPlan(root, event='no-change') {
@@ -9,7 +9,7 @@ export function documentationPlan(root, event='no-change') {
     'milestone':['checkpoint'],
   };
   if (!Object.hasOwn(events,event)) throw new Error('Unknown documentation event');
-  const mode=fileJSON(root,'.autopilot/config.json')?.documentation?.mode;
+  const mode=configValue(root,'documentation.mode')[1];
   if (!['lean','standard','comprehensive'].includes(mode)) {
     return {mode:'existing',event,records:null};
   }
