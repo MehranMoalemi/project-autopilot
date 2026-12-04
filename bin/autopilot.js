@@ -13,6 +13,7 @@ import {documentationPlan} from '../src/documentation.js';
 import {upgrade} from '../src/upgrade.js';
 import {configValue} from '../src/config.js';
 import {config} from '../src/config.js';
+import {registryAdd} from '../src/registry-add.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -26,6 +27,8 @@ Usage: autopilot <command> [options]
   verification-plan  Preview checks for --risk TYPE [--minimum-risk TYPE] [--boundary incremental|pr|release|publication]
   documentation-plan Preview records for --event no-change|task-completed|specification-changed|milestone
   status           Read-only project summary
+  registry add --from <private-json-file> [--dry-run]  Add tasks privately
+  registry undo [--dry-run]  Restore last addition if unchanged
   next             Read-only next eligible task and recommendation
   recommend        Recommend Codex or Claude for ONE already-selected --task-id
   milestone        Plan 1–2 release-quality tasks; --apply required to write
@@ -46,7 +49,7 @@ Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from']);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -57,7 +60,7 @@ function parse(argv) {
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if(positional.length>1 && positional[0]!=='config')throw new Error('Expected exactly one command');
+  if(positional.length>1 && !['config','registry'].includes(positional[0]))throw new Error('Expected exactly one command');
   return {command:positional[0]||'help',args:positional.slice(1),options};
 }
 function print(v,json) { console.log(json?JSON.stringify(v,null,2):typeof v==='string'?v:JSON.stringify(v,null,2)); }
@@ -81,6 +84,9 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const migratePriorities=!!o['migrate-priorities'];
   if (migratePriorities && command!=='update') throw new Error('Registry migration requires update');
   switch(command){
+    case 'registry':
+      if(args.length!==1||!['add','undo'].includes(args[0]))throw new Error('Use registry add --from FILE or registry undo');
+      print(registryAdd(root,{from:o.from,dryRun:!!o['dry-run'],undo:args[0]==='undo'}),stringify);return;
     case 'help':case '--help':console.log(HELP);return;
     case 'version': console.log(PACKAGE.version);return;
     case 'config':{
