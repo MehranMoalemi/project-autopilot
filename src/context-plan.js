@@ -25,7 +25,7 @@ function safeFile(root, relative) {
 }
 
 // Plans metadata only for referenced content; agents must read policies and resolve their instructions.
-export function contextPlan(roots,{taskId,maxFiles,maxBytes}={}) {
+export function contextPlan(roots,{taskId,maxFiles,maxBytes}={},snapshot) {
   const limits={files:budget(maxFiles,12),bytes:budget(maxBytes,65536)};
   const blockers=[],warnings=[],missing=[],conflicts=[],entries=new Map();
   const {sourceRoot,stateRoot}=roots;
@@ -33,13 +33,7 @@ export function contextPlan(roots,{taskId,maxFiles,maxBytes}={}) {
   const result={task:null,selection:{mode:'legacy',method:taskId?'explicit':'selector'},readinessScope:'Preview only; Agent must read policies and resolve their instructions',required:[],optional:[],total:{files:0,bytes:0},remaining:{...limits},additionalCapacity:{files:0,bytes:0},limits,missing,conflicts,blockers,warnings,ready:false};
   let registry,state,policy;
   try {
-    // Validate before the existing readers can follow a redirected authoritative file.
-    for(const rel of ['docs/FEATURE_REGISTRY.json','docs/features/FEATURE_REGISTRY.json','.agent/state.json','.autopilot/config.json']) {
-      try {safeFile(stateRoot,rel);}catch(e){if(e.code!=='ENOENT')throw e;}
-    }
-    registry=findRegistry(stateRoot);
-    state=fileJSON(stateRoot,'.agent/state.json')||{};
-    policy=configValue(stateRoot,'selection')[1];
+    ({registry,state,policy}=snapshot??readContextState(roots));
   } catch {blockers.push('Authoritative state is inaccessible, malformed or unsafe');return result;}
   result.selection.mode=policy?.mode||'legacy';
   const byId=new Map();
@@ -127,4 +121,15 @@ export function contextPlan(roots,{taskId,maxFiles,maxBytes}={}) {
   warnings.push('Referenced content and policy instructions are not read by this preview; Agent must read and honor them, then resolve additional mandatory references.');
   result.ready=!blockers.length;
   return result;
+}
+
+export function readContextState({stateRoot}) {
+    // Validate before the existing readers can follow a redirected authoritative file.
+    for(const rel of ['docs/FEATURE_REGISTRY.json','docs/features/FEATURE_REGISTRY.json','.agent/state.json','.autopilot/config.json']) {
+      try {safeFile(stateRoot,rel);}catch(e){if(e.code!=='ENOENT')throw e;}
+    }
+    const registry=findRegistry(stateRoot);
+    const state=fileJSON(stateRoot,'.agent/state.json')||{};
+    const policy=configValue(stateRoot,'selection')[1];
+    return {registry,state,policy};
 }
