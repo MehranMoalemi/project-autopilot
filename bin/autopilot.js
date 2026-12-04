@@ -15,6 +15,7 @@ import {configValue} from '../src/config.js';
 import {config} from '../src/config.js';
 import {registryAdd} from '../src/registry-add.js';
 import {contextPlan} from '../src/context-plan.js';
+import {resumePlan} from '../src/resume-plan.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -28,6 +29,7 @@ Usage: autopilot <command> [options]
   verification-plan  Preview checks for --risk TYPE [--minimum-risk TYPE] [--boundary incremental|pr|release|publication]
   documentation-plan Preview records for --event no-change|task-completed|specification-changed|milestone
   status           Read-only project summary
+  resume-plan      Read-only recovery and resume diagnosis [--task-id ID]
   context-plan     Read-only task context preview [--task-id ID] [--max-files N] [--max-bytes N]
   registry add --from <private-json-file> [--dry-run]  Add tasks privately
   registry undo [--dry-run]  Restore last addition if unchanged
@@ -86,6 +88,11 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const migratePriorities=!!o['migrate-priorities'];
   if (migratePriorities && command!=='update') throw new Error('Registry migration requires update');
   switch(command){
+    case 'resume-plan':{
+      const plan=resumePlan(roots,{taskId:o['task-id']});
+      print(stringify?plan:[`Resume: ${plan.status} | Task: ${plan.task?.id??'none'} | Git: ${plan.git}`,
+        ...plan.reasons.map(r=>`Reason: ${r}`),...plan.actions.map(a=>`Next: ${a}`),...(plan.warnings??[]).map(w=>`Warning: ${w}`)].join('\n'),stringify);return;
+    }
     case 'context-plan':{
       const plan=contextPlan(roots,{taskId:o['task-id'],maxFiles:o['max-files'],maxBytes:o['max-bytes']});
       print(stringify?plan:[`Context: ${plan.task?.id??'none'} — ${plan.ready?'READY FOR AGENT REVIEW':'BLOCKED'}`,
