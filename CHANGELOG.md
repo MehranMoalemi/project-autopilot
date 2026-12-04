@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.0.0-beta.3] - 2026-12-04
+
+### Added
+- Guarded `autopilot upgrade` for direct, local npm dependencies. It resolves an exact target version, checks channel and downgrade rules, and runs the installed target CLI in a separate process.
+- Private upgrade recovery journal and a single-use IPC handoff under the shared operation lock.
+- Explicit documentation modes with lean defaults for new installations, plus read-only `documentation-plan` previews. Existing installations retain their effective documentation behavior.
+- Optional priority and MVP-aware task selection, with transitive MVP prerequisites and dependency diagnostics. Existing registries retain their ordering unless a selection mode is explicitly enabled.
+- Optional `update --migrate-priorities` with a read-only preview and `UNCLASSIFIED` for missing fields. Unsupported registry shapes remain read-only.
+- Read-only `verification-plan` for risk-aware check selection. The agent or reviewer classifies the change and applies stricter project rules.
+
+### Changed
+- Continuation guidance favors changed canonical records and a minimal recovery checkpoint. Project-specific MVP and documentation rules take precedence.
+- `npm run verify` runs the full test suite once, then checks the npm file list without rerunning `prepack`. Normal packing and publication still run `prepack`.
+
+### Recovery and compatibility
+- npm installation and managed-file migration are separate steps. `autopilot rollback` restores only the latest managed-file operation when its expected hashes still match. Restoring an npm dependency requires a separate, explicit action.
+- Upgrade supports direct local npm dependencies. Other package managers and npm workspaces are rejected. Dry-run cannot know all target managed-file changes before installation.
+- Registry migration preserves supported array shapes and existing fields. Existing custom selectors remain authoritative where their policies are more specific.
+
 ## [3.0.0-beta.2] - 2026-12-02
 
 ### Changed
