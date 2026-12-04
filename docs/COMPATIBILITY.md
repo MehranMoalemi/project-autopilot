@@ -25,6 +25,10 @@ Read: JSON root array, `features[]`, `tasks[]`, `items[]`, `registry[]`; maps un
 
 Next selection is a generic fallback. A project's existing authoritative selector controls dependencies, status transitions and scheduling; use `autopilot recommend --task-id` with its selected ID when necessary. The recommendation is a deterministic heuristic, not a model benchmark.
 
+Both commands show economical and higher-accuracy options for Codex and Claude. JSON retains the legacy `model` (provider hint) and `reason` alongside `assessment` and `tiers`. Keep the optional `model_catalog` object in the private project config. Set `targets` to an object mapping `Codex` and `Claude` to their actual environment names. For each entry in `models`, provide `provider`, `environment`, exact `id`, `capability` (`basic`, `balanced`, or `strong`), and supported `efforts` from least to most intensive (use only `default` if no effort override is configured). Record `cost: {level, source}` using `low`, `medium`, or `high` within that provider and environment, `availability: {kind, source}` with `account` or `documentation`, and `verifiedOn` as a UTC date (`YYYY-MM-DD`). Source labels should describe evidence without including credentials or account details. JSON includes these labels.
+
+Documentation-only evidence is conditional. At 90 days evidence is stale and excluded. Without a suitable current entry the CLI reports `NO_SUITABLE_MODEL`. Update the catalog locally when provider access, pricing or model support changes. Recommendation performs no model or network calls and does not change models or replace quality gates.
+
 ### Update safety
 
 `AGENTS.md` is special: only a marked v3 block is managed. Its original content remains, and edits outside the block do not cause update failure. `.autopilot/POLICY.md` is managed, and `.autopilot/config.json` is created once and user-owned thereafter. The v3 manifest records hashes and journal path for guarded rollback. Unrecognized or newer on-disk manifest schema is refused; automatic arbitrary future versions are not magically compatible.
