@@ -45,6 +45,8 @@ export function resumePlan(roots,{taskId}={}) {
     for(const rel of ['.autopilot/.update.lock','.autopilot/.update.lock.handoff']) {
       const file=ensureSafe(roots.stateRoot,rel);try{fs.lstatSync(file);add(recovery,'An operation lock or handoff receipt exists','Inspect lock ownership and recovery evidence; never remove a stale lock automatically');}catch(e){if(e.code!=='ENOENT')throw e;}
     }
+    const taskOperation=read('.autopilot/backups/task-transition.json');
+    if(taskOperation&&(!['complete','undone'].includes(taskOperation.status)||taskOperation.schema!==1||taskOperation.root!==roots.stateRoot))add(recovery,'Pending or invalid task transition','Inspect task undo --dry-run; preserve Registry and checkpoint');
     const registration=read('.autopilot/backups/registry-add.json');
     if(registration) {
       if(registration.schema!==1||!/^docs\/(?:features\/)?FEATURE_REGISTRY\.json$/.test(registration.path??'')||!/^([a-f0-9]{64})$/.test(registration.afterHash??'')||registration.root!==roots.stateRoot||!['pending','complete','undone'].includes(registration.status)||typeof registration.before!=='string'||sha(Buffer.from(registration.before,'base64'))!==registration.beforeHash)throw new Error();
