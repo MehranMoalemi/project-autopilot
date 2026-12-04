@@ -2,7 +2,7 @@
 
 ## Supported engines
 
-Node >=20; npm >=9 is recommended; CLI has no third-party runtime dependencies. macOS, Linux, Windows are targeted; direct pack/install tests were performed on the present Linux environment, not yet across every OS.
+Node >=20; npm >=9 is recommended; CLI has no third-party runtime dependencies. CI for `3.0.0-beta.3` passed on Ubuntu and Windows with Node.js 20, 22 and 24. macOS is a targeted platform, but is not in the current CI matrix; local macOS verification is recorded separately from CI coverage.
 
 ## Adoption strategy
 
