@@ -83,3 +83,18 @@ test('invalid selection scope fails explicitly',t=>{
   f.config({mode:'priority',allowedIds:'A'});
   assert.match(selectNext(f.root).problem,/invalid allowed task IDs/);
 });
+test('model advice must preserve legacy active exclusion and configured milestone boundaries',t=>{
+  const f=fixture(t);
+  fs.writeFileSync(path.join(f.root,'.agent/state.json'),' {"active_task":"A"}');
+  f.save({features:{A:{status:'READY',priority:'HIGH',mvp:'REQUIRED',milestone:'one'},
+    B:{status:'READY',priority:'LOW',mvp:'REQUIRED',milestone:'one'},
+    C:{status:'BLOCKED',priority:'CRITICAL',milestone:'one'},
+    D:{status:'READY',priority:'CRITICAL',dependencies:['C'],milestone:'two'}}});
+  assert.equal(selectNext(f.root).task.id,'B');
+  for(const mode of ['priority','mvp-first']){
+    f.config({mode,milestone:'one'});
+    assert.equal(selectNext(f.root).task.id,'A');
+    f.config({mode,milestone:'one',allowedIds:['B','D']});
+    assert.equal(selectNext(f.root).task.id,'B');
+  }
+});

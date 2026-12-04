@@ -3,6 +3,7 @@ import path from 'node:path';
 import {acquireOperationLock} from './operation-lock.js';
 import {fileJSON,ensureSafe} from './project.js';
 import {configValue} from './config.js';
+import {recommendTiers} from './recommendation.js';
 
 const KNOWN = ['features','tasks','items','registry'];
 function isRecord(x){return x!==null && typeof x==='object' && !Array.isArray(x);}
@@ -68,8 +69,7 @@ export function metadata(x){return {id:id(x),title:String(x.title||x.name||x.fea
 const GOOD = new Set(['VERIFIED','DONE','COMPLETED','CLOSED','RESOLVED']);
 const CLOSED = new Set([...GOOD,'CANCELLED','DEFERRED','DUPLICATE']);
 const PRIORITY = {'CRITICAL':0,'HIGH':1,'MEDIUM':2,'LOW':3};
-export function selectNext(root) {
-  const r=findRegistry(root);
+export function selectNext(root, r=findRegistry(root)) {
   if(r.shape==='unrecognized' || r.shape==='missing')return {task:null,problem:`Unsupported or missing registry (${r.shape})`,shape:r.shape,path:r.path};
   const state=fileJSON(root,'.agent/state.json')||{};
   const active=state.active_task||state.activeTask||null;
@@ -118,12 +118,16 @@ export function selectNext(root) {
   possibilities.sort((a,b)=>(PRIORITY[a.task.priority]??2)-(PRIORITY[b.task.priority]??2)||a.index-b.index);
   return {task:possibilities[0]?.task||null,eligible:possibilities.length,shape:r.shape,path:r.path,active};
 }
-export function recommend(task) {
+export function recommend(task, {catalog, evidence=task, now}={}) {
   if(!task)return null;
   const t=(task.title+' '+task.type+' '+task.description).toLowerCase();
   const coding=/\b(implement|integration|api|backend|frontend|code|test|bug|fix|refactor|migration|database|build|dashboard|component|typescript|python)\b|پیاده|کدنویسی|تست|باگ|رفع/.test(t);
   const product=/\b(ux research|design direction|product strategy|copywriting|brand identity|visual direction)\b|تحقیق کاربر|جهت.گیری طراحی|استراتژی محصول|هویت بصری/.test(t);
-  return {model:product&&!coding?'Claude':'Codex',reason:product&&!coding?'تمرکز روی تحلیل UX و تصمیم محصول':'اجرای مستقیم کد و اعتبارسنجی در مخزن'};
+  return {model:product&&!coding?'Claude':'Codex',reason:product&&!coding?'تمرکز روی تحلیل UX و تصمیم محصول':'اجرای مستقیم کد و اعتبارسنجی در مخزن',
+    ...recommendTiers(evidence,catalog,now)};
+}
+export function findTaskRecord(registry, taskId) {
+  return registry.records.find(record=>isRecord(record)&&id(record)===taskId);
 }
 export function status(root) {
   const r=findRegistry(root);const bugs=findRegistry(root,'bug');const count={};

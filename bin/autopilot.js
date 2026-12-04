@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import process from 'node:process';
 import {apply,rollback,inspect,PACKAGE} from '../src/project.js';
-import {selectNext,recommend,status,milestoneApply,findRegistry,metadata} from '../src/registry.js';
+import {selectNext,recommend,status,milestoneApply,findRegistry,findTaskRecord,metadata} from '../src/registry.js';
 import {report} from '../src/report.js';
 import {openReport} from '../src/report-open.js';
 import {resolveRoots} from '../src/roots.js';
@@ -61,6 +61,18 @@ function parse(argv) {
   return {command:positional[0]||'help',args:positional.slice(1),options};
 }
 function print(v,json) { console.log(json?JSON.stringify(v,null,2):typeof v==='string'?v:JSON.stringify(v,null,2)); }
+function recommendationText(task, reason, advice) {
+  const lines=[`NEXT TASK: ${task.id} — ${task.title}`, `Reason: ${reason}`];
+  for(const [tier, providers] of Object.entries(advice.tiers)) {
+    lines.push(tier);
+    for(const [provider, choice] of Object.entries(providers))
+      lines.push(`${provider}: ${choice.id ? `${choice.id} / ${choice.effort} / ${choice.status}` : `${choice.status} (${choice.evidence})`}`);
+  }
+  if(Object.values(advice.tiers).some(providers=>Object.values(providers).some(choice=>['NO_CATALOG','NO_TARGET_ENVIRONMENT'].includes(choice.evidence))))
+    lines.push('Setup: ask your agent to verify available models and configure the private model_catalog; see docs/COMPATIBILITY.md.');
+  lines.push(`Why: ${advice.assessment.reason}`);
+  return lines.join('\n');
+}
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const {command,args,options:o}=parse(argv);
   const roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
@@ -126,16 +138,24 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     case 'verification-plan':print(verificationPlan(o.risk,o.boundary,o['minimum-risk']),stringify);return;
     case 'documentation-plan':print(documentationPlan(root,o.event),stringify);return;
     case 'status':print(status(root),stringify);return;
-    case 'next':{
-      const r=selectNext(root);const m=recommend(r.task);
-      print(stringify?{...r,recommendation:m}:r.task?`Next: ${r.task.id} — ${r.task.title} | Model: ${m.model} | Reason: ${m.reason}`:`Next: none | Reason: ${r.problem||'No eligible task; check blockers and dependencies'}`,stringify);return;
-    }
+    case 'next':
     case 'recommend':{
-      if(!o['task-id'])throw new Error('Provide --task-id already selected by actual task selector');
-      const r=findRegistry(root);const task=r.records.map(metadata).find(t=>t.id===o['task-id']);
-      if(!task)throw new Error(`Task ID not found; refusing invented recommendation: ${o['task-id']}`);
-      const m=recommend(task);
-      print(stringify?{task,...m}:`Next: ${task.id} — ${task.title} | Model: ${m.model} | Reason: ${m.reason}`,stringify);return;
+      const next=command==='next';
+      if(!next&&!o['task-id'])throw new Error('Provide --task-id already selected by actual task selector');
+      const registry=findRegistry(root);
+      const selection=next?selectNext(root,registry):null;
+      if(next&&!selection.task){
+        print(stringify?{...selection,recommendation:null}:`Next: none | Reason: ${selection.problem||'No eligible task; check blockers and dependencies'}`,stringify);
+        return;
+      }
+      const record=findTaskRecord(registry,next?selection.task.id:o['task-id']);
+      if(!next&&!record)throw new Error(`Task ID not found; refusing invented recommendation: ${o['task-id']}`);
+      const task=next?selection.task:metadata(record);
+      const catalog=configValue(root,'model_catalog')[1];
+      const advice=recommend(task,{catalog,evidence:record??task});
+      const reason=next?'Selected by the project eligibility and ordering rules.':'Selected by the supplied project task ID.';
+      print(stringify?(next?{...selection,recommendation:advice}:{task,...advice}):recommendationText(task,reason,advice),stringify);
+      return;
     }
     case 'milestone':{
       if(!o.milestone)throw new Error('Use --milestone NAME');
