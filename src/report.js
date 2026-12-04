@@ -55,7 +55,9 @@ function htmlPage(label,slug,body,{gsap=false,design=false}={}){
   const addon=gsap?'<script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>':'';
   return `<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(label)} · Project Atlas</title><link rel="stylesheet" href="../assets/report.css"></head><body><div class="shell"><aside class="sidebar glass"><a class="brand" href="../index.html"><span class="logo">✦</span><span>Project Atlas<br><small class="muted">Autopilot v3</small></span></a><nav aria-label="ناوبری">${nav}<a href="../design-system/index.html" class="${design?'active':''}">Design System</a></nav></aside><main class="main"><header class="top">Project Autopilot / ${esc(label)}</header><div class="hero"><span class="eyebrow">VISUAL INTELLIGENCE · v3</span><h1>${esc(label)}</h1><p>نمای شفاف پروژه، با جزئیات قابل باز شدن و داده‌های واقعی ثبت‌شده</p></div>${body}<footer>Project Atlas · Generated locally · Review for sensitive content before sharing.</footer></main></div>${addon}<script defer src="../assets/report.js"></script></body></html>`;
 }
-export function report(root,{gsapCdn=false,sourceRoot=root,output='docs/visual-report'}={}){
+export function report(root,{gsapCdn=false,sourceRoot=root,output}={}){
+  const implicitDefault=output===undefined;
+  output??='docs/visual-report';
   root=path.resolve(root);const base=ensureSafe(root,'docs');if(!fs.existsSync(base))throw new Error('docs/ folder missing');
   if(typeof output!=='string'||!output.trim()||path.isAbsolute(output)||path.win32.isAbsolute(output)||
      output.split(/[\\/]/).includes('..')||(process.platform!=='win32'&&output.includes('\\')))throw new Error('Report output must be a relative private directory');
@@ -64,10 +66,8 @@ export function report(root,{gsapCdn=false,sourceRoot=root,output='docs/visual-r
   const defaultOutput=path.join(base,'visual-report');
   if(!relative||relative.split(path.sep).some(part=>['.autopilot','.agent','node_modules'].includes(part))||out===base||base.startsWith(out+path.sep)||
      (out!==defaultOutput&&out.startsWith(defaultOutput+path.sep)))throw new Error('Report output overlaps protected state');
-  if((isGitCheckout(out)&&(
-       out!==defaultOutput||!fs.existsSync(out)))||
-     (isGitCheckout(root)&&(
-       out!==defaultOutput||!fs.existsSync(out))))throw new Error('Report output must remain outside a Git checkout');
+  const legacyDefault=implicitDefault&&path.resolve(sourceRoot)===root&&out===defaultOutput;
+  if(!legacyDefault&&(isGitCheckout(out)||isGitCheckout(root)))throw new Error('Report output must remain outside a Git checkout');
   const docs=walk(base,root,[],1500,out);
   if (path.resolve(sourceRoot)!==root) {
     const sourceDocs=path.join(sourceRoot,'docs');
