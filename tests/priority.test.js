@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {apply,rollback} from '../src/project.js';
+import {apply,rollback,PACKAGE} from '../src/project.js';
 import {selectNext} from '../src/registry.js';
 
 function fixture(t) {
@@ -75,7 +75,7 @@ test('explicit migration still synchronizes a pending managed update',t=>{
   const result=apply(f.root,{migratePriorities:true});
   assert.equal(result.changed,true);
   assert.deepEqual(result.migration.affected,[]);
-  assert.equal(JSON.parse(fs.readFileSync(manifest)).packageVersion,'3.0.0-beta.2');
+  assert.equal(JSON.parse(fs.readFileSync(manifest)).packageVersion,PACKAGE.version);
 });
 test('invalid selection scope fails explicitly',t=>{
   const f=fixture(t);
