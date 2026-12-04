@@ -16,6 +16,7 @@ import {config} from '../src/config.js';
 import {registryAdd} from '../src/registry-add.js';
 import {contextPlan} from '../src/context-plan.js';
 import {resumePlan} from '../src/resume-plan.js';
+import {taskTransition} from '../src/task-transition.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -29,6 +30,8 @@ Usage: autopilot <command> [options]
   verification-plan  Preview checks for --risk TYPE [--minimum-risk TYPE] [--boundary incremental|pr|release|publication]
   documentation-plan Preview records for --event no-change|task-completed|specification-changed|milestone
   status           Read-only project summary
+  task transition --id ID --to STATUS --evidence PRIVATE_JSON [--dry-run]
+  task undo [--dry-run]  Conflict-aware task recovery
   resume-plan      Read-only recovery and resume diagnosis [--task-id ID]
   context-plan     Read-only task context preview [--task-id ID] [--max-files N] [--max-bytes N]
   registry add --from <private-json-file> [--dry-run]  Add tasks privately
@@ -53,7 +56,7 @@ Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence']);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
@@ -64,7 +67,7 @@ function parse(argv) {
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if(positional.length>1 && !['config','registry'].includes(positional[0]))throw new Error('Expected exactly one command');
+  if(positional.length>1 && !['config','registry','task'].includes(positional[0]))throw new Error('Expected exactly one command');
   return {command:positional[0]||'help',args:positional.slice(1),options};
 }
 function print(v,json) { console.log(json?JSON.stringify(v,null,2):typeof v==='string'?v:JSON.stringify(v,null,2)); }
@@ -88,6 +91,9 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const migratePriorities=!!o['migrate-priorities'];
   if (migratePriorities && command!=='update') throw new Error('Registry migration requires update');
   switch(command){
+    case 'task':
+      if(args.length!==1||!['transition','undo'].includes(args[0]))throw new Error('Use task transition or task undo');
+      print(taskTransition(root,{id:o.id,to:o.to,evidenceFile:o.evidence,dryRun:!!o['dry-run'],undo:args[0]==='undo'}),stringify);return;
     case 'resume-plan':{
       const plan=resumePlan(roots,{taskId:o['task-id']});
       print(stringify?plan:[`Resume: ${plan.status} | Task: ${plan.task?.id??'none'} | Git: ${plan.git}`,
@@ -202,7 +208,7 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
 run().catch(e=>{
   const index=process.argv.indexOf('--state-dir');
   const split=index>=0;
-  const safeError=/^(?:Private state directory|Private upgrade journal|Project root|Self-hosting|No managed update|Rollback blocked|Another operation lock|Incomplete upgrade|Automatic upgrade|Unsupported package manager|npm workspaces|Upgrade requires|Upgrade must|Installed package|Installed target|Local package|Non-registry|Managed-file conflict|Symlink in npm|Expected an exact|--version|--channel|Registry|Downgrade|Major upgrade|Implicit|Target release|Target CLI|Target update preview|Unable to resolve|npm install failed|package\.json or package-lock\.json|Report does not support|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found)/;
+  const safeError=/^(?:Task lifecycle|Private state directory|Private upgrade journal|Project root|Self-hosting|No managed update|Rollback blocked|Another operation lock|Incomplete upgrade|Automatic upgrade|Unsupported package manager|npm workspaces|Upgrade requires|Upgrade must|Installed package|Installed target|Local package|Non-registry|Managed-file conflict|Symlink in npm|Expected an exact|--version|--channel|Registry|Downgrade|Major upgrade|Implicit|Target release|Target CLI|Target update preview|Unable to resolve|npm install failed|package\.json or package-lock\.json|Report does not support|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found)/;
   const message=split && (e.code || !safeError.test(e.message))
     ? 'Private state operation failed; inspect the local workspace'
     : e.message;

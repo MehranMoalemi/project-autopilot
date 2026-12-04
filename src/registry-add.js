@@ -14,7 +14,7 @@ function rejectSymlinks(file) {
     if(path.dirname(current)===current)break;
   }
 }
-function safeAbsolute(file) {
+export function safeAbsolute(file) {
   const absolute=path.resolve(file);
   rejectSymlinks(absolute);
   if(!fs.statSync(absolute).isFile())throw new Error('Expected private JSON file');
@@ -25,7 +25,7 @@ function readJSON(file) {
   try {return JSON.parse(fs.readFileSync(file,'utf8'));}
   catch {throw new Error('Invalid private registry JSON');}
 }
-function atomic(file, bytes, expected) {
+export function atomic(file, bytes, expected) {
   const tmp=file+'.registry-'+crypto.randomUUID()+'.tmp';
   let fd;
   try {
@@ -34,7 +34,7 @@ function atomic(file, bytes, expected) {
     fs.renameSync(tmp,file);
   } finally {if(fd!==undefined)fs.closeSync(fd);if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
 }
-function registry(root) {
+export function registry(root) {
   const found=locations.filter(rel=>fs.existsSync(ensureSafe(root,rel)));
   if(found.length!==1)throw new Error('Expected one existing registry');
   const rel=found[0],file=ensureSafe(root,rel),before=fs.readFileSync(file),raw=readJSON(file),r=adapter(raw);

@@ -11,8 +11,18 @@ function lockFile(root) {
   return file;
 }
 
+function pendingTask(root) {
+  const directory=path.join(root,'.autopilot','backups');
+  const file=path.join(directory,'task-transition.json');
+  if(fs.existsSync(directory)&&fs.lstatSync(directory).isSymbolicLink())throw new Error('Unsafe recovery directory');
+  try {fs.lstatSync(file);}catch(e){if(e.code==='ENOENT')return;throw e;}
+  if(fs.lstatSync(file).isSymbolicLink())throw new Error('Unsafe task recovery journal');
+  const record=JSON.parse(fs.readFileSync(file,'utf8'));
+  if(!record||!['complete','undone'].includes(record.status))throw new Error('Pending task recovery; inspect task undo --dry-run');
+}
 export function acquireOperationLock(root, operation = 'update', grant, sourceRoot) {
   const file = lockFile(root);
+  if(operation!=='task-recovery')pendingTask(root);
   if (process.env[HANDOFF]) throw new Error('Upgrade lock handoff has invalid ownership');
   if (grant) {
     const record = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -43,6 +53,7 @@ export function acquireOperationLock(root, operation = 'update', grant, sourceRo
 }
 
 export function acquireUpgradeLock(root) {
+  pendingTask(root);
   if (process.env[HANDOFF]) throw new Error('Nested upgrade is not supported');
   const file = lockFile(root);
   fs.mkdirSync(path.dirname(file), {recursive:true, mode:0o700});
