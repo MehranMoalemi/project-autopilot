@@ -11,10 +11,15 @@ function budget(value, fallback) {
   if(!/^[1-9]\d*$/.test(String(value))||!Number.isSafeInteger(Number(value)))throw new Error('Context budgets must be positive safe integers');
   return Number(value);
 }
-function safeFile(root, relative) {
+function referenceParts(relative) {
   if(typeof relative!=='string'||!relative||relative.includes('\\')||relative.includes(':')||path.posix.isAbsolute(relative)||relative.split('/').some(p=>['..','.',''].includes(p)))throw new Error('unsafe-reference');
+  const parts=relative.split('/');
+  if(process.platform==='win32'&&parts.some(part=>/[ .]$/.test(part)))throw new Error('unsafe-reference');
+  return parts;
+}
+function safeFile(root, relative) {
   let current=root;
-  for(const part of relative.split('/')) {
+  for(const part of referenceParts(relative)) {
     current=path.join(current,part);
     if(fs.lstatSync(current).isSymbolicLink())throw new Error('symlink-reference');
   }
@@ -59,7 +64,7 @@ export function contextPlan(roots,{taskId,maxFiles,maxBytes}={},snapshot) {
       missing.push(issue);if(required)blockers.push(`Required ${issue.resource} is ${issue.reason}`);else warnings.push(`Optional ${issue.resource} is unavailable`);return;
     }
     const existing=entries.get(info.file);
-    if(existing){existing.required ||= required;existing.contentRead ||= contentRead;if(!existing.reasons.includes(reason))existing.reasons.push(reason);return;}
+    if(existing){existing.required ||= required;if(classification==='policy')existing.classification=classification;existing.contentRead ||= contentRead;if(!existing.reasons.includes(reason))existing.reasons.push(reason);return;}
     entries.set(info.file,{resource:`${rootName}:${rel}`,classification,reasons:[reason],bytes:info.bytes,required,contentRead,included:false});
   }
   if(registry.path)resource('state',registry.path,'registry','Task definition, acceptance criteria and dependencies',true,true);
@@ -70,6 +75,35 @@ export function contextPlan(roots,{taskId,maxFiles,maxBytes}={},snapshot) {
     if(present(path.join(root,rel))){resource(name,rel,'policy','Mandatory project/agent instructions');policies++;}
   }
   if(!policies)blockers.push('No mandatory project/agent policy found; supply authoritative instructions');
+  const scopedDirectories=new Set();
+  function scopedPolicies(rootName, relative) {
+    let parts;
+    try {parts=referenceParts(relative).slice(0,-1);}catch{return;}
+    const root=rootName==='state'?stateRoot:sourceRoot;
+    let directory=root;
+    for(const [index,part] of parts.entries()) {
+      directory=path.join(directory,part);
+      if(scopedDirectories.has(directory))continue;
+      if(scopedDirectories.size>=128) {
+        if(!blockers.includes('Scoped instruction discovery limit exceeded'))blockers.push('Scoped instruction discovery limit exceeded');
+        return;
+      }
+      try {
+        const stat=fs.lstatSync(directory);
+        if(stat.isSymbolicLink()||!stat.isDirectory())throw new Error('Unsafe instruction scope');
+      } catch(error) {
+        if(error.code!=='ENOENT'&&!blockers.includes('Cannot inspect scoped mandatory instructions'))
+          blockers.push('Cannot inspect scoped mandatory instructions');
+        return;
+      }
+      scopedDirectories.add(directory);
+      for(const name of ['AGENTS.md','CLAUDE.md']) {
+        if(present(path.join(directory,name))) {
+          resource(rootName,[...parts.slice(0,index+1),name].join('/'),'policy','Scoped mandatory agent instructions');
+        }
+      }
+    }
+  }
   const visiting=new Set(),visited=new Set();
   function visit(record) {
     const id=metadata(record).id;
@@ -92,16 +126,7 @@ export function contextPlan(roots,{taskId,maxFiles,maxBytes}={},snapshot) {
         const root=structured?ref.root:'source',rel=structured?ref.path:ref;
         if(!['source','state'].includes(root)||(structured&&ref.required!==undefined&&typeof ref.required!=='boolean')){conflicts.push('Unsupported reference root or requirement');blockers.push('Resolve conflicting reference');continue;}
         resource(root,rel,field==='adr_refs'?'adr':field==='architecture_refs'?'architecture':'reference',id===task.id?'Explicit task reference':'Explicit dependency reference',field!=='optional_refs'&&ref?.required!==false);
-        // Scoped AGENTS files apply to source references even if the source itself is optional.
-        if(root==='source'&&typeof rel==='string'&&!rel.includes('..')&&!rel.includes('\\')&&!rel.includes(':')&&!path.isAbsolute(rel)) {
-          const parts=rel.split('/').slice(0,-1);
-          for(let i=1;i<=parts.length;i++) {
-            for(const name of ['AGENTS.md','CLAUDE.md']) {
-              const agent=parts.slice(0,i).join('/')+'/'+name;
-              if(present(path.join(sourceRoot,agent)))resource('source',agent,'policy','Scoped mandatory agent instructions');
-            }
-          }
-        }
+        scopedPolicies(root,rel);
       }
     }
     visiting.delete(id);visited.add(id);
