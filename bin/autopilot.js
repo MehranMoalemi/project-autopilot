@@ -6,6 +6,7 @@ import process from 'node:process';
 import {apply,rollback,inspect,PACKAGE} from '../src/project.js';
 import {selectNext,recommend,status,milestoneApply,findRegistry,metadata} from '../src/registry.js';
 import {report} from '../src/report.js';
+import {openReport} from '../src/report-open.js';
 import {resolveRoots} from '../src/roots.js';
 import {verificationPlan} from '../src/verification.js';
 import {documentationPlan} from '../src/documentation.js';
@@ -28,7 +29,7 @@ Usage: autopilot <command> [options]
   next             Read-only next eligible task and recommendation
   recommend        Recommend Codex or Claude for ONE already-selected --task-id
   milestone        Plan 1–2 release-quality tasks; --apply required to write
-  report [--output <directory>]  Build/refresh a private HTML report
+  report [--output <directory>] [--open]  Build/refresh and optionally open a private HTML report
   rollback         Revert last managed update, guarded against user edits
   upgrade          Resolve and install an exact npm version, then migrate safely
   config show|get|set|unset  Read or edit private project configuration
@@ -39,14 +40,14 @@ Options: --project <path> (default cwd), --state-dir <external-private-path>, --
          --version <exact-version> or --channel stable|beta (upgrade),
          --task-id <ID>, --milestone <slug>, --refactor-evidence <text>, --output <private-directory>,
          --config-value <key=value> (config show/get override),
-         --apply (milestone), --gsap-cdn (opt-in network dependency in generated HTML)
+         --apply (milestone), --open (launch report), --gsap-cdn (opt-in network dependency in generated HTML)
 
 Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output']);
-  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','help']);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
@@ -146,6 +147,10 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       const [outputSource,configuredOutput]=configValue(root,'report.output',o.output);
       const output=['default','unset'].includes(outputSource)?undefined:configuredOutput;
       const result=report(root,{gsapCdn:!!o['gsap-cdn'],sourceRoot:roots.sourceRoot,output});
+      if(o.open){
+        try {result.browser=await openReport(root,result.entry);}
+        catch(error){result.browser='NOT_OPENED';result.browserWarning=`Could not open browser: ${error.message}. Open the report entry manually.`;}
+      }
       const relative=value=>path.relative(root,value).split(path.sep).join('/');
       print(roots.split?{...result,entry:relative(result.entry),output:relative(path.dirname(result.entry))}:{...result,output:path.dirname(result.entry)},stringify);return;
     }

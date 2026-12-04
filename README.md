@@ -71,6 +71,7 @@ Without `--state-dir`, existing single-root behavior is preserved. See
 | `autopilot milestone --milestone beta-1` | Preview milestone quality tasks (1–2) | No |
 | `autopilot milestone --milestone beta-1 --apply` | Append supported-format milestone tasks | Yes; explicit only |
 | `autopilot report` | Incremental standalone HTML report, Design System and local assets | Only `docs/visual-report` |
+| `autopilot report --open` | Generate, then ask the OS to open the generated HTML entry | Same report destination; a failed launch leaves the report intact |
 | `autopilot report --gsap-cdn` | Opt into GSAP-on-CDN for entrance animations | Only report folder; HTML loads CDN |
 | `autopilot rollback --dry-run` | See last package-policy update rollback plan | No |
 | `autopilot rollback` | Guarded rollback of last managed change | Yes; preserves user edits |
@@ -80,7 +81,7 @@ Use `--project <path>` to point to a different project and `--json` for machine-
 ### Everyday workflow in agent chat
 
 - `continue` or `ادامه بده`: exactly equivalent. Recover the real active/next task, implement a small working slice, do targeted checks, update traceable records and show next task + recommendation in **chat**.
-- `visual report`: explicitly run `autopilot report`. Opens `docs/visual-report/index.html`. Does not run during ordinary `continue`.
+- `visual report`: explicitly run `autopilot report`; add `--open` to request the default browser. If launching fails, open the printed entry path manually. This does not run during ordinary `continue`.
 - Major releasable milestone: only evidence-backed refactoring (if justified), then release verification as one or two consecutive tracked tasks. Routine UI/product work should not be slowed by full E2E and elaborate design loops.
 
 The runtime CLI **does not execute AI agents**, override model selection or run in the background. Codex/Claude must observe `AGENTS.md`, perform work within an active session and update the underlying project data.
