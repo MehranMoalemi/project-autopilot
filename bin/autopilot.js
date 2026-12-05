@@ -9,6 +9,7 @@ import {report} from '../src/report.js';
 import {openReport} from '../src/report-open.js';
 import {resolveRoots} from '../src/roots.js';
 import {verificationPlan} from '../src/verification.js';
+import {verificationRun} from '../src/verification-run.js';
 import {documentationPlan} from '../src/documentation.js';
 import {upgrade} from '../src/upgrade.js';
 import {configValue} from '../src/config.js';
@@ -28,6 +29,7 @@ Usage: autopilot <command> [options]
   adopt            Alias of update for an older project
   doctor           Check installation health, registries, policy and warnings
   verification-plan  Preview checks for --risk TYPE [--minimum-risk TYPE] [--boundary incremental|pr|release|publication]
+  verification-run  Preview project checks [--execute --trust-checkout] [--task-id ID] [--risk TYPE] [--boundary TYPE]
   documentation-plan Preview records for --event no-change|task-completed|specification-changed|milestone
   status           Read-only project summary
   task transition --id ID --to STATUS --evidence PRIVATE_JSON [--dry-run]
@@ -57,12 +59,13 @@ See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence']);
-  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help']);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
     const key=arg.slice(2);
+    if(Object.hasOwn(options,key)&&argv.includes('verification-run'))throw new Error('Duplicate verification option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
@@ -90,6 +93,7 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const stringify=!!o.json;
   const migratePriorities=!!o['migrate-priorities'];
   if (migratePriorities && command!=='update') throw new Error('Registry migration requires update');
+  if((o.execute || o['trust-checkout']) && command!=='verification-run')throw new Error('--execute requires verification-run');
   switch(command){
     case 'task':
       if(args.length!==1||!['transition','undo'].includes(args[0]))throw new Error('Use task transition or task undo');
@@ -162,6 +166,15 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       if(r.shape.startsWith('map'))issues.push('Map-format registry: read-only selection works; generic milestone writes disabled for safety');
       const result={...health,status:issues.length?'WARN':'PASS',featureSchema:r.shape,bugSchema:bugs.shape,issues};
       print(result,stringify);if(health.status!=='PASS')process.exitCode=2;return;
+    }
+    case 'verification-run': {
+      const allowed=['execute','trust-checkout','dry-run','task-id','risk','minimum-risk','boundary','project','state-dir','json'];
+      if(Object.keys(o).some(key=>!allowed.includes(key)) || (o['trust-checkout']&&!o.execute))throw new Error('Invalid verification-run option');
+      if (o.execute && o['dry-run']) throw new Error('Use either --execute or --dry-run');
+      const result = await verificationRun(roots,{taskId:o['task-id'],risk:o.risk,minimumRisk:o['minimum-risk'],boundary:o.boundary,execute:o.execute,trustCheckout:o['trust-checkout']});
+      print(result,stringify);
+      if (!['PREVIEW','PASS'].includes(result.status)) process.exitCode = 1;
+      return;
     }
     case 'verification-plan':print(verificationPlan(o.risk,o.boundary,o['minimum-risk']),stringify);return;
     case 'documentation-plan':print(documentationPlan(root,o.event),stringify);return;
