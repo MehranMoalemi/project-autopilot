@@ -18,6 +18,7 @@ import {registryAdd} from '../src/registry-add.js';
 import {contextPlan} from '../src/context-plan.js';
 import {resumePlan} from '../src/resume-plan.js';
 import {taskTransition} from '../src/task-transition.js';
+import {agentProfile} from '../src/agent-profile.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -45,7 +46,7 @@ Usage: autopilot <command> [options]
   rollback         Revert last managed update, guarded against user edits
   upgrade          Resolve and install an exact npm version, then migrate safely
   config show|get|set|unset  Read or edit private project configuration
-  prompt           Print first-project prompt (append your PROJECT IDEA)
+  prompt           Print first-project prompt, or use --agent codex|claude for read-only session guidance
   version          Show package version
 
 Options: --project <path> (default cwd), --state-dir <external-private-path>, --json, --dry-run,
@@ -58,13 +59,14 @@ Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent']);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
     const key=arg.slice(2);
+    if(key==='agent'&&Object.hasOwn(options,key))throw new Error('Agent profile requires exactly one --agent');
     if(Object.hasOwn(options,key)&&argv.includes('verification-run'))throw new Error('Duplicate verification option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
@@ -88,6 +90,7 @@ function recommendationText(task, reason, advice) {
 }
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const {command,args,options:o}=parse(argv);
+  if(o.agent && command!=='prompt')throw new Error('Agent profile selection requires autopilot prompt');
   const roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
   const root=roots.stateRoot;
   const stringify=!!o.json;
@@ -135,7 +138,10 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       }
       print(config(roots,action,key,value,overrides),stringify);return;
     }
-    case 'prompt': console.log(fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../templates/START_PROMPT_FA.md'),'utf8'));return;
+    case 'prompt':
+      console.log(o.agent ? agentProfile(o.agent, roots) :
+        fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../templates/START_PROMPT_FA.md'),'utf8'));
+      return;
     case 'init':case 'update':case 'adopt':{
       let grant;
       if (process.env.AUTOPILOT_UPDATE_IPC==='1') {
@@ -222,7 +228,7 @@ run().catch(e=>{
   const index=process.argv.indexOf('--state-dir');
   const split=index>=0;
   const safeError=/^(?:Task lifecycle|Private state directory|Private upgrade journal|Project root|Self-hosting|No managed update|Rollback blocked|Another operation lock|Incomplete upgrade|Automatic upgrade|Unsupported package manager|npm workspaces|Upgrade requires|Upgrade must|Installed package|Installed target|Local package|Non-registry|Managed-file conflict|Symlink in npm|Expected an exact|--version|--channel|Registry|Downgrade|Major upgrade|Implicit|Target release|Target CLI|Target update preview|Unable to resolve|npm install failed|package\.json or package-lock\.json|Report does not support|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found)/;
-  const message=split && (e.code || !safeError.test(e.message))
+  const message=split && (e.code || !(safeError.test(e.message) || e.message.startsWith('Agent profile ')))
     ? 'Private state operation failed; inspect the local workspace'
     : e.message;
   console.error('autopilot: '+message);

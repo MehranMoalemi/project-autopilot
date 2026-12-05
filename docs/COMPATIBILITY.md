@@ -37,6 +37,16 @@ Documentation-only evidence is conditional. At 90 days evidence is stale and exc
 
 Use SemVer: PATCH fixes without data format changes; MINOR new compatible tools/adapters; MAJOR breaking CLI or schema modifications with explicit migration functions, release notes, and tests. The initial 3.0.0-beta.1 is intentionally prerelease. Future schema migration work must be implemented and regression-tested before claiming support.
 
+## Agent profiles
+
+Run `autopilot prompt --agent codex` or `autopilot prompt --agent claude` after `init` or `update` / `adopt`. Use the same roots for the profile and subsequent commands. Paste the output into the chosen session. The selection applies to one invocation. Both ordinary profile output and `--dry-run` are read-only and produce identical text. Plain `prompt` still prints the original intake template.
+
+The state-root `.autopilot/POLICY.md` is the canonical Autopilot workflow. The existing managed block in state-root `AGENTS.md` points to it. Applicable user-owned project rules and scoped instructions still apply, including custom MVP selection. Profile output adapts the entry guidance for each provider and refers to the same workflow and CLI contracts. Optional model recommendations use the existing private catalog and retain its availability statuses.
+
+Profiles are session text. They do not create or edit `AGENTS.md`, `CLAUDE.md` or project configuration. Existing init/update/adopt ownership checks and `update --dry-run` still govern writes to the managed bridge and policy. The profile checks both against the install manifest and stops for review if ownership is missing, ambiguous or modified. It does not interpret conflicts in user-authored text. Review those in the session before proceeding.
+
+Use the existing `resume-plan` and `context-plan` results to assess readiness and read mandatory instructions in both roots. Use the existing verification and lifecycle commands for previews, trust consent and human approval. A profile does not detect installed agents, verify provider capability or execute commands.
+
 ## Feature priority and MVP scope
 
 Use the private config's `selection.mode` to opt into `priority` or `mvp-first`. Both respect an optional `selection.milestone` and `selection.allowedIds` list. Keep using the project's authoritative selector for custom policies. The default retains legacy ordering. In MVP mode a REQUIRED task brings its transitive prerequisites into scope. A POST_MVP or excluded prerequisite requires a project decision. Eligible active work takes precedence, then P0 through P3, then UNCLASSIFIED, with registry order breaking ties. Legacy CRITICAL, HIGH, MEDIUM and LOW rank like P0 through P3.

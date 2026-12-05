@@ -23,7 +23,8 @@ export function ensureSafe(root, relative) {
   for (const component of path.relative(root, abs).split(path.sep)) {
     if (!component || component === '.') continue;
     cur = path.join(cur, component);
-    if (fs.existsSync(cur) && fs.lstatSync(cur).isSymbolicLink()) throw new Error(`Symlink not supported in managed path: ${cur}`);
+    const stat = fs.lstatSync(cur, {throwIfNoEntry:false});
+    if (stat?.isSymbolicLink()) throw new Error(`Symlink not supported in managed path: ${relative}`);
   }
   return abs;
 }
@@ -92,6 +93,7 @@ export function plan(root, {init=false}={}) {
   if (nextAgents!==oldAgents) actions.push({path:'AGENTS.md', before:read(root,'AGENTS.md'), after:Buffer.from(nextAgents)});
   const policy=Buffer.from(template('POLICY.md'));
   const oldPolicy=read(root,MANAGED_POLICY);
+  if (!oldPolicy && existing) throw new Error('Managed-file conflict: canonical policy is missing; review and restore it from trusted evidence before updating');
   if (oldPolicy && existing && managed[MANAGED_POLICY] && sha(oldPolicy)!==managed[MANAGED_POLICY]) throw new Error('Managed policy customized; refuse overwrite');
   if (oldPolicy && !existing) throw new Error('Existing unmanaged .autopilot/POLICY.md: refuse overwrite');
   if (!oldPolicy || !policy.equals(oldPolicy)) actions.push({path:MANAGED_POLICY,before:oldPolicy,after:policy});
@@ -209,3 +211,17 @@ export function inspect(root) {
 }
 export function fileJSON(root,rel) {return json(path.resolve(root),rel);}
 export function readText(root,rel) {return read(path.resolve(root),rel)?.toString('utf8')||null;}
+
+export function hasManagedPolicy(root) {
+  try {
+    const manifest = json(root, MANIFEST);
+    if (manifest?.schemaVersion !== 1) return false;
+    const bridge = extractBridge(readText(root, 'AGENTS.md') ?? '');
+    const policy = read(root, MANAGED_POLICY);
+    return !!(bridge && policy &&
+      sha(bridge.text) === manifest.managed?.['AGENTS.md'] &&
+      sha(policy) === manifest.managed?.[MANAGED_POLICY]);
+  } catch {
+    return false;
+  }
+}
