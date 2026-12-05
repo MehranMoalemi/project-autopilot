@@ -80,6 +80,8 @@ Use `--project <path>` to point to a different project and `--json` for machine-
 
 ### Everyday workflow in agent chat
 
+`autopilot analytics --json` measures one read-only context preview. Add `--measure` to `verification-run` for metrics from that invocation. See [measurement scope and privacy](docs/COMPATIBILITY.md#development-efficiency-analytics).
+
 After `init` or `update` / `adopt`, use `autopilot prompt --agent codex` or `autopilot prompt --agent claude` for session guidance. Paste the output into the chosen agent session. With split roots, pass the usual `--project` and `--state-dir`. Plain `autopilot prompt` still prints the original project intake prompt. See [agent profile ownership and limits](docs/COMPATIBILITY.md#agent-profiles).
 
 - `continue` or `ادامه بده`: exactly equivalent. Recover the real active/next task, implement a small working slice, do targeted checks, update traceable records and show next task + recommendation in **chat**.

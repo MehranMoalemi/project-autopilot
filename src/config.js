@@ -33,10 +33,10 @@ function safeFile(file) {
   }
   return file;
 }
-function readObject(file) {
+function readObject(file, readFile=fs.readFileSync) {
   safeFile(file);
   if(!fs.existsSync(file))return null;
-  const value=JSON.parse(fs.readFileSync(file,'utf8'));
+  const value=JSON.parse(readFile(file).toString('utf8'));
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Invalid configuration object');
   return value;
 }
@@ -72,11 +72,11 @@ export function saveMapping(source,state) {
   if(old&&(old.state!==state||old.dev!==next.dev||old.ino!==next.ino||old.birthtimeMs!==next.birthtimeMs))throw new Error('Conflicting private state mapping; resolve it manually');
   if(!old)atomic(file,next);
 }
-export function configValue(root,key,cli) {
+export function configValue(root,key,cli,readFile) {
   let existing=path.resolve(root);
   while(!fs.existsSync(existing))existing=path.dirname(existing);
   const canonicalRoot=path.join(fs.realpathSync(existing),path.relative(existing,path.resolve(root)));
-  const current=readObject(ensureSafe(canonicalRoot,'.autopilot/config.json'))||{};
+  const current=readObject(ensureSafe(canonicalRoot,'.autopilot/config.json'),readFile)||{};
   const env=process.env['AUTOPILOT_'+key.toUpperCase().replace(/\W/g,'_')];
   return [['cli',cli],['environment',env],['project',valueAt(current,key)],['default',valueAt(defaults,key)]].find(([,v])=>v!==undefined) || ['unset',null];
 }

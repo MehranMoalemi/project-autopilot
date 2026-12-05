@@ -19,11 +19,11 @@ export function adapter(data, kind='feature') {
   if(Object.keys(data).length && Object.values(data).every(isRecord))return {shape:'map:root',records:Object.entries(data).map(([id,r])=>({id,...r})),write:null};
   return {shape:'unrecognized',records:[],write:null};
 }
-export function findRegistry(root, kind='feature') {
+export function findRegistry(root, kind='feature', readFile) {
   const names=kind==='bug'?['docs/bugs/BUG_REGISTRY.json','docs/BUG_REGISTRY.json']:
     ['docs/FEATURE_REGISTRY.json','docs/features/FEATURE_REGISTRY.json'];
   for(const rel of names) {
-    const data=fileJSON(root,rel);
+    const data=fileJSON(root,rel,readFile);
     if(data!==null)return {path:rel,raw:data,...adapter(data,kind)};
   }
   return {path:null,raw:null,...adapter(null,kind)};

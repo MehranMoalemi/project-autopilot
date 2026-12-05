@@ -8,6 +8,7 @@ import {findTaskRecord, selectNext} from './registry.js';
 import {isGitCheckout} from './roots.js';
 import {acquireOperationLock} from './operation-lock.js';
 import {verificationPlan} from './verification.js';
+import {measurement} from './analytics.js';
 
 const totalTimeoutMs = 900000;
 const outputLimit = 2 * 1024 * 1024;
@@ -57,9 +58,9 @@ function npmCli(sourceRoot, stateRoot) {
   return null;
 }
 
-function readPlan(roots, options) {
+function readPlan(roots, options, readFile) {
   const {stateRoot, sourceRoot} = roots;
-  const snapshot = readContextState(roots);
+  const snapshot = readContextState(roots, readFile);
   const {registry} = snapshot;
   const selection = options.taskId ? null : selectNext(stateRoot, registry, snapshot);
   const taskId = options.taskId ?? selection?.task?.id;
@@ -67,7 +68,7 @@ function readPlan(roots, options) {
   if (!record || registry.records.some(item=>!item || typeof item!=='object' || Array.isArray(item))) throw new Error('Verification requires a task in the project Registry');
   const matches = registry.records.filter(item=>item&&String(item.id||item.feature_id||item.task_id||item.bug_id||'').trim()===taskId);
   if (matches.length !== 1) throw new Error('Verification task identity is ambiguous');
-  const policy = fileJSON(stateRoot,'.autopilot/config.json')?.verification ?? {};
+  const policy = fileJSON(stateRoot,'.autopilot/config.json',readFile)?.verification ?? {};
   const extra = policy.requiredChecks ?? [];
   if (typeof policy !== 'object' || Array.isArray(policy) ||
       !Array.isArray(extra) || extra.some(id=>!Object.hasOwn(checks,id))) {
@@ -84,7 +85,7 @@ function readPlan(roots, options) {
   if (fs.lstatSync(manifestFile).isSymbolicLink() || !fs.statSync(manifestFile).isFile()) {
     throw new Error('Verification requires a regular project manifest');
   }
-  const manifest = fs.readFileSync(manifestFile);
+  const manifest = readFile(manifestFile);
   const packageData = JSON.parse(manifest);
   const available = id => Object.hasOwn(packageData.scripts ?? {},checks[id].script) &&
     typeof packageData.scripts[checks[id].script] === 'string' && !!packageData.scripts[checks[id].script].trim();
@@ -105,10 +106,11 @@ function childEnvironment() {
   return Object.fromEntries(Object.entries(process.env).filter(([key])=>allowed.test(key)));
 }
 
-function executeCheck(spec, npm, sourceRoot, signal) {
+function executeCheck(spec, npm, sourceRoot, signal, meter) {
   return new Promise(resolve=>{
     if (signal.aborted) {resolve({status:signal.reason,outputBytes:0});return;}
     const grouped = process.platform !== 'win32';
+    meter?.recordInvocation();
     const child = spawn(spec.executable,[npm,...spec.args],{
       cwd:sourceRoot, env:childEnvironment(), shell:false, windowsHide:true,
       detached:grouped, stdio:['ignore','pipe','pipe'],
@@ -154,7 +156,15 @@ function executeCheck(spec, npm, sourceRoot, signal) {
 }
 
 export async function verificationRun(roots, options) {
-  const plan = readPlan(roots,options);
+  const meter = options.measure ? measurement('verification-run') : undefined;
+  const result = await runVerification(roots, options, meter);
+  if (meter) result.analytics = meter.finish(result.status);
+  return result;
+}
+
+async function runVerification(roots, options, meter) {
+  const readFile = meter?.readFile ?? fs.readFileSync;
+  const plan = readPlan(roots,options,readFile);
   const relative = '.autopilot/backups/verification';
   let output;
   try {
@@ -187,13 +197,13 @@ export async function verificationRun(roots, options) {
     result.status = 'PASS';
     for (const entry of results) {
       if (interrupts.signal.aborted) {result.status=interrupts.signal.reason;break;}
-      if (!fs.readFileSync(ensureSafe(roots.sourceRoot,path.relative(roots.sourceRoot,manifestFile))).equals(manifest)) {
+      if (!readFile(ensureSafe(roots.sourceRoot,path.relative(roots.sourceRoot,manifestFile))).equals(manifest)) {
         result.status='BLOCKED';blockers.push('Project manifest changed during verification');break;
       }
       result.executed = true;
-      Object.assign(entry,await executeCheck(checks[entry.id],npm,roots.sourceRoot,interrupts.signal));
+      Object.assign(entry,await executeCheck(checks[entry.id],npm,roots.sourceRoot,interrupts.signal,meter));
       if (entry.status !== 'PASS') {result.status=entry.status;break;}
-      if (!fs.readFileSync(ensureSafe(roots.sourceRoot,path.relative(roots.sourceRoot,manifestFile))).equals(manifest)) {
+      if (!readFile(ensureSafe(roots.sourceRoot,path.relative(roots.sourceRoot,manifestFile))).equals(manifest)) {
         result.status='BLOCKED';blockers.push('Project manifest changed during verification');break;
       }
     }

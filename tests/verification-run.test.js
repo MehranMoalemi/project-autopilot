@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn,spawnSync} from 'node:child_process';
+import childProcess, {spawn,spawnSync} from 'node:child_process';
+import {syncBuiltinESMExports} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {verificationRun} from '../src/verification-run.js';
 
@@ -37,6 +38,9 @@ test('preview is read-only and unclassified, risky and boundary plans require fu
     assert.equal(plan.executed,false);assert.equal(plan.status,'PREVIEW');
   }
   assert.deepEqual((await f.run({risk:'documentation'})).results.map(x=>x.id),['docs','privacy']);
+  const measured=await f.run({measure:true});
+  assert.equal(measured.analytics.metrics.verificationInvocations.value,0);
+  assert.equal(measured.analytics.metrics.fileReadOperations.value,3);
   assert.deepEqual(fs.readdirSync(f.stateRoot).sort(),['.agent','docs']);
   assert.equal(fs.readdirSync(f.sourceRoot).length,6);
 });
@@ -55,13 +59,16 @@ test('execution records actual failure privately and skips later checks',async t
   const f=fixture(t);
   f.save(f.sourceRoot,'affected.cjs','console.log("synthetic private output");process.exit(3)');
   const original=fs.readFileSync(path.join(f.stateRoot,'docs/FEATURE_REGISTRY.json'));
-  const r=await f.run({risk:'application',execute:true});
+  const r=await f.run({risk:'application',execute:true,measure:true});
   assert.equal(r.status,'FAIL');
   assert.deepEqual(r.results.map(v=>v.status),['FAIL','NOT_RUN','NOT_RUN']);
   assert.equal(r.results[0].exitCode,3);
   const proof=fs.readFileSync(path.join(f.stateRoot,r.evidence),'utf8');
   assert.doesNotMatch(proof,/synthetic private output/);
   assert.equal(JSON.parse(proof).status,'FAIL');
+  assert.equal(r.analytics.outcome,'FAIL');
+  assert.equal(r.analytics.metrics.verificationInvocations.value,1);
+  assert.ok(!Object.hasOwn(JSON.parse(proof),'analytics'));
   assert.deepEqual(fs.readFileSync(path.join(f.stateRoot,'docs/FEATURE_REGISTRY.json')),original);
   assert.equal(fs.existsSync(path.join(f.stateRoot,'.autopilot/.update.lock')),false);
 });
@@ -70,9 +77,10 @@ test('CLI requires explicit execution and successful run records every executed 
   const f=fixture(t);
   const invalid=spawnSync(process.execPath,[...f.argv,'--execute','--dry-run'],{encoding:'utf8'});
   assert.equal(invalid.status,1);
-  const r=spawnSync(process.execPath,[...f.argv,'--execute','--trust-checkout','--risk','documentation'],{encoding:'utf8'});
+  const r=spawnSync(process.execPath,[...f.argv,'--execute','--trust-checkout','--risk','documentation','--measure'],{encoding:'utf8'});
   assert.equal(r.status,0,r.stderr);
   assert.deepEqual(JSON.parse(r.stdout).results.map(check=>check.status),['PASS','PASS']);
+  assert.equal(JSON.parse(r.stdout).analytics.metrics.verificationInvocations.value,2);
   assert.doesNotMatch(r.stdout,/synthetic private output/);
 });
 
@@ -88,7 +96,7 @@ test('interruption stops execution and records remaining checks as NOT_RUN',asyn
   const f=fixture(t);
   if(process.platform==='win32'){t.skip('POSIX signal delivery test');return;}
   f.save(f.sourceRoot,'full.cjs','require("fs").writeFileSync("started","yes");setInterval(()=>{},1000)');
-  const child=spawn(process.execPath,[...f.argv,'--execute','--trust-checkout'],{stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath,[...f.argv,'--execute','--trust-checkout','--measure'],{stdio:['ignore','pipe','pipe']});
   let output='';
   child.stdout.on('data',chunk=>{output+=chunk});
   const exit=new Promise(resolve=>child.once('close',resolve));
@@ -100,6 +108,7 @@ test('interruption stops execution and records remaining checks as NOT_RUN',asyn
     assert.equal(await exit,1);
     const r=JSON.parse(output);
     assert.equal(r.status,'INTERRUPTED');
+    assert.equal(r.analytics.metrics.verificationInvocations.value,1);
     assert.equal(r.results[1].status,'NOT_RUN');
   } finally {child.kill();}
 });
@@ -130,12 +139,32 @@ test('npm executes only the planned source package even when workspaces are conf
 
 test('checkout consent and an evidence target that is a file prevent execution',async t=>{
   const f=fixture(t);
-  const untrusted=spawnSync(process.execPath,[...f.argv,'--execute'],{encoding:'utf8'});
-  assert.equal(JSON.parse(untrusted.stdout).status,'BLOCKED');
+  const untrusted=spawnSync(process.execPath,[...f.argv,'--execute','--measure'],{encoding:'utf8'});
+  const blocked=JSON.parse(untrusted.stdout);
+  assert.equal(blocked.status,'BLOCKED');
+  assert.equal(blocked.analytics.metrics.verificationInvocations.value,0);
   assert.equal(fs.existsSync(path.join(f.stateRoot,'.autopilot')),false);
   f.save(f.stateRoot,'.autopilot/backups/verification','occupied');
   assert.equal((await f.run({execute:true})).status,'BLOCKED');
   assert.equal(fs.existsSync(path.join(f.stateRoot,'.autopilot/.update.lock')),false);
+});
+
+test('a failed launch counts once and stops later checks',async t=>{
+  const f=fixture(t);
+  const original=childProcess.spawn;
+  t.mock.method(childProcess,'spawn',(command,args,options)=>original(command,args,{
+    ...options,cwd:path.join(f.base,'missing-launch-directory'),
+  }));
+  syncBuiltinESMExports();
+  try {
+    const result=await f.run({execute:true,measure:true});
+    assert.equal(result.status,'SPAWN_ERROR');
+    assert.equal(result.analytics.metrics.verificationInvocations.value,1);
+    assert.deepEqual(result.results.map(entry=>entry.status),['SPAWN_ERROR','NOT_RUN']);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });
 
 test('both deadlines stop a running check and mark cleanup as unverified',async t=>{
@@ -145,8 +174,9 @@ test('both deadlines stop a running check and mark cleanup as unverified',async 
     const set=globalThis.setTimeout;
     globalThis.setTimeout=(fn,ms,...args)=>set(fn,ms===timeout?100:ms,...args);
     try {
-      const result=await f.run({execute:true});
+      const result=await f.run({execute:true,measure:true});
       assert.equal(result.status,status);
+      assert.equal(result.analytics.metrics.verificationInvocations.value,1);
       assert.equal(result.results[0].cleanup,'DESCENDANT_TERMINATION_UNVERIFIED');
       assert.equal(result.results[1].status,'NOT_RUN');
     } finally {globalThis.setTimeout=set;}

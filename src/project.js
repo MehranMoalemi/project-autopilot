@@ -28,9 +28,9 @@ export function ensureSafe(root, relative) {
   }
   return abs;
 }
-function read(root, rel) {
+function read(root, rel, readFile=fs.readFileSync) {
   const p = ensureSafe(root, rel);
-  return fs.existsSync(p) ? fs.readFileSync(p) : null;
+  return fs.existsSync(p) ? readFile(p) : null;
 }
 function write(root, rel, buffer) {
   const p = ensureSafe(root, rel);
@@ -43,7 +43,7 @@ function remove(root, rel) {
   const p = ensureSafe(root, rel);
   if (fs.existsSync(p)) fs.unlinkSync(p);
 }
-function json(root, rel) { const b=read(root,rel); if (!b) return null; try { return JSON.parse(b.toString('utf8')); } catch { throw new Error(`Invalid JSON: ${rel}`); } }
+function json(root, rel, readFile) { const b=read(root,rel,readFile); if (!b) return null; try { return JSON.parse(b.toString('utf8')); } catch { throw new Error(`Invalid JSON: ${rel}`); } }
 const agentBlock = () => template('AGENT_BRIDGE.md').trim();
 function extractBridge(text) {
   const start = text.indexOf(START), end = text.indexOf(END);
@@ -209,7 +209,7 @@ export function inspect(root) {
   }
   return {status:issues.length?'WARN':'PASS',installedVersion:m?.packageVersion||null,cliVersion:PACKAGE.version,source:detect(root),issues};
 }
-export function fileJSON(root,rel) {return json(path.resolve(root),rel);}
+export function fileJSON(root,rel,readFile) {return json(path.resolve(root),rel,readFile);}
 export function readText(root,rel) {return read(path.resolve(root),rel)?.toString('utf8')||null;}
 
 export function hasManagedPolicy(root) {

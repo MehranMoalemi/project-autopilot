@@ -37,6 +37,18 @@ Documentation-only evidence is conditional. At 90 days evidence is stale and exc
 
 Use SemVer: PATCH fixes without data format changes; MINOR new compatible tools/adapters; MAJOR breaking CLI or schema modifications with explicit migration functions, release notes, and tests. The initial 3.0.0-beta.1 is intentionally prerelease. Future schema migration work must be implemented and regression-tested before claiming support.
 
+## Development efficiency analytics
+
+`autopilot analytics [--json]` runs one ordinary context preview for the task selected by the existing project selection rules and prints only its measurement summary. Use the usual `--project` and `--state-dir`. Each call starts a new observation. `READY` means the context preview was ready for review, `EMPTY` means there were no Registry records, and `BLOCKED` means the preview could not establish readiness. It does not display task IDs, file paths or blocker text. Run `context-plan` separately to inspect a blocker.
+
+`autopilot verification-run --measure` adds an `analytics` object to the existing result. Preview counts zero verification attempts and stays read-only. Execution still requires `--execute --trust-checkout` and preserves the existing check results, evidence, and stop behavior. Errors that prevent the executor from returning a result still use its usual error handling.
+
+- **MEASURED.** File-read operations count successful whole-file reads at instrumented Registry, checkpoint, configuration and verifier manifest sites. Repeat reads count separately. Bytes are returned buffer lengths before decoding, including reads that later fail parsing. Metadata probes, planned files or bytes, failed reads, root resolution, other CLI reads and child-process I/O are excluded. Verification invocations count fixed-check spawn attempts including launch errors, excluding cleanup helpers and npm descendants. Existing check results describe outcomes including timeout and interruption. Elapsed milliseconds use a monotonic clock from operation entry to result, excluding root resolution and output formatting.
+- **DERIVED.** Average bytes per read is observed bytes divided by successful observed read operations.
+- **UNAVAILABLE.** A ratio with no successful reads or an overflowed counter is unavailable. Verification attempts are outside the context preview's observation window. Agent reads, tokens, total development time and savings have no measurement here. No comparable baseline is recorded.
+
+Summaries exist only in memory and local command output. Keep that output private. Analytics writes no files and performs no telemetry transmission. As a result there are no analytics records to retain, recover or rewrite. Existing verification evidence is written only through the usual execution path and does not contain the new summary. Explicitly trusted npm scripts retain their existing ability to perform their own I/O.
+
 ## Agent profiles
 
 Run `autopilot prompt --agent codex` or `autopilot prompt --agent claude` after `init` or `update` / `adopt`. Use the same roots for the profile and subsequent commands. Paste the output into the chosen session. The selection applies to one invocation. Both ordinary profile output and `--dry-run` are read-only and produce identical text. Plain `prompt` still prints the original intake template.

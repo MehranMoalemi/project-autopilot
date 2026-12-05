@@ -148,13 +148,13 @@ export function contextPlan(roots,{taskId,maxFiles,maxBytes}={},snapshot) {
   return result;
 }
 
-export function readContextState({stateRoot}) {
+export function readContextState({stateRoot},readFile) {
     // Validate before the existing readers can follow a redirected authoritative file.
     for(const rel of ['docs/FEATURE_REGISTRY.json','docs/features/FEATURE_REGISTRY.json','.agent/state.json','.autopilot/config.json']) {
       try {safeFile(stateRoot,rel);}catch(e){if(e.code!=='ENOENT')throw e;}
     }
-    const registry=findRegistry(stateRoot);
-    const state=fileJSON(stateRoot,'.agent/state.json')||{};
-    const policy=configValue(stateRoot,'selection')[1];
+    const registry=findRegistry(stateRoot,'feature',readFile);
+    const state=fileJSON(stateRoot,'.agent/state.json',readFile)||{};
+    const policy=configValue(stateRoot,'selection',undefined,readFile)[1];
     return {registry,state,policy};
 }
