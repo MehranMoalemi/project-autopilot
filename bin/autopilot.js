@@ -41,6 +41,7 @@ Usage: autopilot <command> [options]
   resume-plan      Read-only recovery and resume diagnosis [--task-id ID]
   context-plan     Read-only task context preview [--task-id ID] [--max-files N] [--max-bytes N]
   registry add --from <private-json-file> [--dry-run]  Add tasks privately
+               [--expect-registry-sha256 HEX] [--expect-checkpoint-sha256 HEX]
   registry undo [--dry-run]  Restore last addition if unchanged
   next             Read-only next eligible task and recommendation
   recommend        Recommend Codex or Claude for ONE already-selected --task-id
@@ -61,14 +62,16 @@ Options: --project <path> (default cwd), --state-dir <external-private-path>, --
 Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
+const registryBaselineOptions=['expect-registry-sha256','expect-checkpoint-sha256'];
 function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent']);
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions]);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
     const key=arg.slice(2);
+    if(registryBaselineOptions.includes(key)&&Object.hasOwn(options,key))throw new Error('Duplicate Registry baseline option');
     if(key==='agent'&&Object.hasOwn(options,key))throw new Error('Agent profile requires exactly one --agent');
     if(Object.hasOwn(options,key)&&argv.includes('verification-run'))throw new Error('Duplicate verification option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
@@ -93,6 +96,7 @@ function recommendationText(task, reason, advice) {
 }
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const {command,args,options:o}=parse(argv);
+  if(registryBaselineOptions.some(key=>Object.hasOwn(o,key))&&(command!=='registry'||args[0]!=='add'))throw new Error('Registry baseline options are only for registry add');
   if(o.measure && command!=='verification-run')throw new Error('--measure requires verification-run');
   if(o.agent && command!=='prompt')throw new Error('Agent profile selection requires autopilot prompt');
   let roots;
@@ -125,7 +129,8 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     }
     case 'registry':
       if(args.length!==1||!['add','undo'].includes(args[0]))throw new Error('Use registry add --from FILE or registry undo');
-      print(registryAdd(root,{from:o.from,dryRun:!!o['dry-run'],undo:args[0]==='undo'}),stringify);return;
+      print(registryAdd(root,{from:o.from,dryRun:!!o['dry-run'],undo:args[0]==='undo',
+        expectRegistrySha256:o['expect-registry-sha256'],expectCheckpointSha256:o['expect-checkpoint-sha256']}),stringify);return;
     case 'help':case '--help':console.log(HELP);return;
     case 'version': console.log(PACKAGE.version);return;
     case 'config':{
@@ -245,7 +250,7 @@ run().catch(e=>{
   const index=process.argv.indexOf('--state-dir');
   const split=index>=0;
   const safeError=/^(?:Task lifecycle|Private state directory|Private upgrade journal|Project root|Self-hosting|No managed update|Rollback blocked|Another operation lock|Incomplete upgrade|Automatic upgrade|Unsupported package manager|npm workspaces|Upgrade requires|Upgrade must|Installed package|Installed target|Local package|Non-registry|Managed-file conflict|Symlink in npm|Expected an exact|--version|--channel|Registry|Downgrade|Major upgrade|Implicit|Target release|Target CLI|Target update preview|Unable to resolve|npm install failed|package\.json or package-lock\.json|Report does not support|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found)/;
-  const message=split && (e.code || !(safeError.test(e.message) || e.message.startsWith('Agent profile ') || e.message==='Analytics requires valid project and state roots'))
+  const message=split && (e.code || !(safeError.test(e.message) || e.message.startsWith('Agent profile ') || e.message==='Analytics requires valid project and state roots' || /^(?:Duplicate Registry baseline option|Stale Registry baseline:)/.test(e.message)))
     ? 'Private state operation failed; inspect the local workspace'
     : e.message;
   console.error('autopilot: '+message);

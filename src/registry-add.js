@@ -34,10 +34,17 @@ export function atomic(file, bytes, expected) {
     fs.renameSync(tmp,file);
   } finally {if(fd!==undefined)fs.closeSync(fd);if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
 }
-export function registry(root) {
+function registryPath(root) {
   const found=locations.filter(rel=>fs.existsSync(ensureSafe(root,rel)));
   if(found.length!==1)throw new Error('Expected one existing registry');
-  const rel=found[0],file=ensureSafe(root,rel),before=fs.readFileSync(file),raw=readJSON(file),r=adapter(raw);
+  return found[0];
+}
+export function registry(root) {
+  const rel=registryPath(root),file=ensureSafe(root,rel),before=fs.readFileSync(file);
+  let raw;
+  try {raw=JSON.parse(before.toString('utf8'));}
+  catch {throw new Error('Invalid private registry JSON');}
+  const r=adapter(raw);
   if(!r.write)throw new Error('Registry shape is read-only');
   if(!Array.isArray(raw)) {
     if(['features','tasks','items','registry'].filter(k=>Object.hasOwn(raw,k)).length!==1)throw new Error('Ambiguous registry collections');
@@ -68,7 +75,32 @@ function validate(records, additions) {
   }
   for(const id of byId.keys())visit(id);
 }
-export function registryAdd(root, {from,dryRun=false,undo=false}={}) {
+function expectedDigest(value, option) {
+  if(value===undefined)return undefined;
+  if(typeof value!=='string'||value.length!==64||!/^[a-f0-9]+$/i.test(value)) {
+    throw new Error(`Registry baseline option ${option} requires 64 hexadecimal characters`);
+  }
+  return value.toLowerCase();
+}
+
+function checkBaseline(root, registryBytes, registryDigest, checkpointDigest) {
+  if(registryDigest!==undefined&&sha(registryBytes)!==registryDigest)throw new Error('Stale Registry baseline: Registry SHA-256 mismatch');
+  if(checkpointDigest===undefined)return;
+  let checkpointBytes;
+  try {
+    const file=ensureSafe(root,'.agent/state.json');
+    if(!fs.lstatSync(file).isFile())throw new Error();
+    checkpointBytes=fs.readFileSync(file);
+  } catch {
+    throw new Error('Registry baseline checkpoint must be an accessible regular file without symlinks');
+  }
+  if(sha(checkpointBytes)!==checkpointDigest)throw new Error('Stale Registry baseline: checkpoint SHA-256 mismatch');
+}
+
+export function registryAdd(root, {from,dryRun=false,undo=false,expectRegistrySha256,expectCheckpointSha256}={}) {
+  const registryDigest=expectedDigest(expectRegistrySha256,'--expect-registry-sha256');
+  const checkpointDigest=expectedDigest(expectCheckpointSha256,'--expect-checkpoint-sha256');
+  if(undo&&(registryDigest!==undefined||checkpointDigest!==undefined))throw new Error('Registry baseline options are only for registry add');
   root=path.resolve(root);
   rejectSymlinks(root);
   if(isGitCheckout(root))throw new Error('Registry writes require private state outside Git');
@@ -88,12 +120,18 @@ export function registryAdd(root, {from,dryRun=false,undo=false}={}) {
     const additions=readJSON(safeAbsolute(from));
     validate(current.r.records,additions);
     after=Buffer.from(JSON.stringify(current.r.write([...current.r.records,...additions]),null,2)+'\n');
-    if(dryRun)return {status:'preview',additions:additions.length,files:[current.rel,journalRel],executed:false};
+    if(dryRun) {
+      checkBaseline(root,current.before,registryDigest,checkpointDigest);
+      return {status:'preview',additions:additions.length,files:[current.rel,journalRel],executed:false};
+    }
   }
   if(dryRun)return {status:'undo-preview',files:[current.rel,journalRel],executed:false};
   const unlock=acquireOperationLock(root,'registry');
   try {
-    if(!fs.readFileSync(current.file).equals(current.before)||JSON.stringify(fs.existsSync(journal)?readJSON(journal):null)!==JSON.stringify(previous))throw new Error('Concurrent registry modification');
+    const lockedFile=registryDigest===undefined?current.file:ensureSafe(root,registryPath(root));
+    const lockedBytes=fs.readFileSync(lockedFile);
+    checkBaseline(root,lockedBytes,registryDigest,checkpointDigest);
+    if(lockedFile!==current.file||!lockedBytes.equals(current.before)||JSON.stringify(fs.existsSync(journal)?readJSON(journal):null)!==JSON.stringify(previous))throw new Error('Concurrent registry modification');
     fs.mkdirSync(path.dirname(journal),{recursive:true,mode:0o700});
     const record=undo?previous:{schema:1,root,path:current.rel,before:current.before.toString('base64'),beforeHash:sha(current.before),afterHash:sha(after),status:'pending'};
     if(!undo) {
