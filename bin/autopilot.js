@@ -19,10 +19,13 @@ import {contextPlan} from '../src/context-plan.js';
 import {resumePlan} from '../src/resume-plan.js';
 import {taskTransition} from '../src/task-transition.js';
 import {agentProfile} from '../src/agent-profile.js';
+import {contextAnalytics} from '../src/analytics.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
 Usage: autopilot <command> [options]
+
+  analytics        Measure one read-only context preview (verification-run supports --measure)
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -60,7 +63,7 @@ See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 function parse(argv) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent']);
-  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout']);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure']);
   const positional=[];
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
@@ -90,8 +93,15 @@ function recommendationText(task, reason, advice) {
 }
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const {command,args,options:o}=parse(argv);
+  if(o.measure && command!=='verification-run')throw new Error('--measure requires verification-run');
   if(o.agent && command!=='prompt')throw new Error('Agent profile selection requires autopilot prompt');
-  const roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
+  let roots;
+  try {
+    roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
+  } catch(error) {
+    if(command==='analytics' || o.measure) throw new Error('Analytics requires valid project and state roots');
+    throw error;
+  }
   const root=roots.stateRoot;
   const stringify=!!o.json;
   const migratePriorities=!!o['migrate-priorities'];
@@ -173,11 +183,18 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       const result={...health,status:issues.length?'WARN':'PASS',featureSchema:r.shape,bugSchema:bugs.shape,issues};
       print(result,stringify);if(health.status!=='PASS')process.exitCode=2;return;
     }
+    case 'analytics': {
+      if(Object.keys(o).some(key=>!['project','state-dir','json'].includes(key)))throw new Error('Invalid analytics option');
+      const result = contextAnalytics(roots);
+      print(result,stringify);
+      if(result.outcome==='BLOCKED')process.exitCode=1;
+      return;
+    }
     case 'verification-run': {
-      const allowed=['execute','trust-checkout','dry-run','task-id','risk','minimum-risk','boundary','project','state-dir','json'];
+      const allowed=['execute','trust-checkout','dry-run','task-id','risk','minimum-risk','boundary','project','state-dir','json','measure'];
       if(Object.keys(o).some(key=>!allowed.includes(key)) || (o['trust-checkout']&&!o.execute))throw new Error('Invalid verification-run option');
       if (o.execute && o['dry-run']) throw new Error('Use either --execute or --dry-run');
-      const result = await verificationRun(roots,{taskId:o['task-id'],risk:o.risk,minimumRisk:o['minimum-risk'],boundary:o.boundary,execute:o.execute,trustCheckout:o['trust-checkout']});
+      const result = await verificationRun(roots,{taskId:o['task-id'],risk:o.risk,minimumRisk:o['minimum-risk'],boundary:o.boundary,execute:o.execute,trustCheckout:o['trust-checkout'],measure:o.measure});
       print(result,stringify);
       if (!['PREVIEW','PASS'].includes(result.status)) process.exitCode = 1;
       return;
@@ -228,7 +245,7 @@ run().catch(e=>{
   const index=process.argv.indexOf('--state-dir');
   const split=index>=0;
   const safeError=/^(?:Task lifecycle|Private state directory|Private upgrade journal|Project root|Self-hosting|No managed update|Rollback blocked|Another operation lock|Incomplete upgrade|Automatic upgrade|Unsupported package manager|npm workspaces|Upgrade requires|Upgrade must|Installed package|Installed target|Local package|Non-registry|Managed-file conflict|Symlink in npm|Expected an exact|--version|--channel|Registry|Downgrade|Major upgrade|Implicit|Target release|Target CLI|Target update preview|Unable to resolve|npm install failed|package\.json or package-lock\.json|Report does not support|Feature registry|Milestone|Registry changed|Concurrent registry change|Unsupported or missing registry|Missing value|Unknown option|Unknown command|Expected exactly one command|Provide --task-id|Task ID not found)/;
-  const message=split && (e.code || !(safeError.test(e.message) || e.message.startsWith('Agent profile ')))
+  const message=split && (e.code || !(safeError.test(e.message) || e.message.startsWith('Agent profile ') || e.message==='Analytics requires valid project and state roots'))
     ? 'Private state operation failed; inspect the local workspace'
     : e.message;
   console.error('autopilot: '+message);
