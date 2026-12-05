@@ -1,7 +1,7 @@
 <!-- PROJECT_AUTOPILOT_NPM_V3_START -->
 ## Project Autopilot npm — managed agent integration
 
-The project uses the `autopilot` CLI installed as a local development dependency. Canonical project data is in `docs/` and `.agent/state.json`; existing project rules, including MVP-first selection and required documentation, take precedence over defaults. Read `.autopilot/POLICY.md` for current delivery workflow. Never treat npm package installation as permission to replace historical docs or source code.
+The project uses the `autopilot` CLI installed as a local development dependency. Canonical project data is in `docs/` and `.agent/state.json`; existing project rules, including MVP-first selection and required documentation, take precedence over defaults. Locate `.autopilot/POLICY.md` relative to the project state root that contains this bridge. Read it explicitly before following the Autopilot workflow and ask for review if it is missing. Never treat npm package installation as permission to replace historical docs or source code.
 
 - Commands `continue` and `ادامه بده` in chat have identical meaning: use the real project task selection, minimal relevant context, implement the smallest runnable user-visible slice, risk-based relevant tests, concise factual report. Read the documentation mode from stateRoot’s existing .autopilot/config.json. Follow the ownership and update triggers in POLICY.md. Resume eligible active work before selecting a successor.
 - To choose the next task when needed: `npx --no-install autopilot next --json`; an approved development sequence takes precedence over automatic suggestions. If the repository has a custom authoritative selector, prefer it and use CLI's `recommend --task-id ID` only for model suggestion.

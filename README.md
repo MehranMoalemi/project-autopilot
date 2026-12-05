@@ -80,6 +80,8 @@ Use `--project <path>` to point to a different project and `--json` for machine-
 
 ### Everyday workflow in agent chat
 
+After `init` or `update` / `adopt`, use `autopilot prompt --agent codex` or `autopilot prompt --agent claude` for session guidance. Paste the output into the chosen agent session. With split roots, pass the usual `--project` and `--state-dir`. Plain `autopilot prompt` still prints the original project intake prompt. See [agent profile ownership and limits](docs/COMPATIBILITY.md#agent-profiles).
+
 - `continue` or `ادامه بده`: exactly equivalent. Recover the real active/next task, implement a small working slice, do targeted checks, update traceable records and show next task + recommendation in **chat**.
 - `visual report`: explicitly run `autopilot report`; add `--open` to request the default browser. If launching fails, open the printed entry path manually. This does not run during ordinary `continue`.
 - Major releasable milestone: only evidence-backed refactoring (if justified), then release verification as one or two consecutive tracked tasks. Routine UI/product work should not be slowed by full E2E and elaborate design loops.
