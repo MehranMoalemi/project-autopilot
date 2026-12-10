@@ -24,6 +24,7 @@ import {formatOnboarding,onboard} from '../src/onboard.js';
 import {intake} from '../src/intake.js';
 import {discover,discoveryLimits} from '../src/discovery.js';
 import {mapRequirements} from '../src/requirement-map.js';
+import {analyzeGaps} from '../src/gap-analysis.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -34,6 +35,7 @@ Usage: autopilot <command> [options]
   intake --from FILE --state-dir DIR [--bootstrap]  Preview a Master Prompt or explicitly archive it privately
   discover         Read-only project inventory [--subproject REL] [--max-paths N] [--max-files N] [--max-bytes N] [--max-ms N]
   map-requirements Read-only requirements mapping [--from [state:]FILE.json] [--use-intake] [--subproject REL]
+  gap-analysis     Read-only evidence classification [--from [state:]FILE.json] [--use-intake] [--subproject REL] [--evidence PRIVATE_JSON]
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -88,6 +90,7 @@ function parse(argv,positional) {
     if(Object.hasOwn(options,key)&&argv.includes('intake'))throw new Error('Duplicate intake option');
     if(Object.hasOwn(options,key)&&argv.includes('discover'))throw new Error('Duplicate discovery option');
     if(Object.hasOwn(options,key)&&argv.includes('map-requirements'))throw new Error('Duplicate mapping option');
+    if(Object.hasOwn(options,key)&&argv.includes('gap-analysis'))throw new Error('Duplicate gap analysis option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
@@ -137,6 +140,15 @@ function printMapping(result,json) {
     ...((result.requirements??[]).map(item=>`${item.id} ${item.origin} ${item.coverage} (${item.ownerReview})`)),
   ].filter(Boolean).join('\n'),json);
 }
+function printGaps(result,json) {
+  if(result.code!=='GAP_ANALYSIS_PREVIEW')process.exitCode=2;
+  print(json?result:[result.code,
+    result.coverage&&`Coverage: ${result.coverage}; scope: ${result.scope}`,
+    result.snapshot&&`Snapshot SHA-256: ${result.snapshot.sha256}`,
+    result.reviewEvidence&&`Recorded evidence: ${result.reviewEvidence.status}`,
+    ...((result.findings??[]).map(item=>`${item.requirement} ${item.status}: ${item.reason}`)),
+  ].filter(Boolean).join('\n'),json);
+}
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const positional=[];
   let parsed;
@@ -146,15 +158,20 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     if(positional[0]==='intake')return printIntake({status:'BLOCKED',code:'INVALID_OPTION',wrote:false},argv.includes('--json'));
     if(positional[0]==='discover')return printDiscovery({code:'INVALID_OPTION'},argv.includes('--json'));
     if(positional[0]==='map-requirements')return printMapping({code:'INVALID_OPTION'},argv.includes('--json'));
+    if(positional[0]==='gap-analysis')return printGaps({code:'INVALID_OPTION'},argv.includes('--json'));
     throw error;
   }
   const {command,args,options:o}=parsed;
-  if(command==='map-requirements') {
+  if(command==='map-requirements'||command==='gap-analysis') {
+    const gap=command==='gap-analysis';
+    const output=gap?printGaps:printMapping;
     const allowed=['project','state-dir','json','from','use-intake','subproject'];
-    if(Object.keys(o).some(key=>!allowed.includes(key)))return printMapping({code:'INVALID_OPTION'},!!o.json);
-    if(o.project?.split(/[\\/]/).includes('..'))return printMapping({code:'INVALID_ROOTS'},!!o.json);
-    return printMapping(mapRequirements(path.resolve(cwd,o.project||'.'),o['state-dir'],
-      {from:o.from,includeIntake:!!o['use-intake'],subproject:o.subproject}),!!o.json);
+    if(gap)allowed.push('evidence');
+    if(Object.keys(o).some(key=>!allowed.includes(key)))return output({code:'INVALID_OPTION'},!!o.json);
+    if(o.project?.split(/[\\/]/).includes('..'))return output({code:'INVALID_ROOTS'},!!o.json);
+    const analyze=gap?analyzeGaps:mapRequirements;
+    return output(analyze(path.resolve(cwd,o.project||'.'),o['state-dir'],
+      {from:o.from,includeIntake:!!o['use-intake'],subproject:o.subproject,evidence:o.evidence}),!!o.json);
   }
   if(o['use-intake'])throw new Error('--use-intake requires map-requirements');
   if(command==='discover') {

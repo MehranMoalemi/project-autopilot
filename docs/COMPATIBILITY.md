@@ -106,6 +106,47 @@ The preview accepts up to eight designated specifications plus the explicit inta
 
 Mapping gaps and discovery gaps are reported separately. The separate `context-plan` command budgets mandatory Registry, policy and context resources. If they exceed its default 64 KiB limit, rerun that preview with a larger `--max-bytes` value, such as `262144`. This changes only the context preview budget. Mapping coverage still follows the mapping and discovery limits above.
 
+### Evidence-based gap analysis
+
+```sh
+autopilot gap-analysis --project ./checkout --state-dir /local/private-state --from state:mapping.json --json
+autopilot gap-analysis --project ./checkout --state-dir /local/private-state --from state:mapping.json --evidence results.json --json
+```
+
+Use the same scope and mapping options as `map-requirements`, including `--subproject` or `--use-intake` when applicable. First obtain `snapshot.sha256` from a preview. A separate, explicitly supplied evidence file resolves relative to the private state root and must describe an already-observed test run associated with that snapshot. For example, adapt this schema using the actual requirement, matching test reference, snapshot hashes, and observed outcome.
+
+```json
+{
+  "schema": 1,
+  "kind": "REQUIREMENT_TEST_RESULTS",
+  "snapshotSha256": "<snapshot.sha256>",
+  "results": [{
+    "requirement": "<requirement ID>",
+    "specSha256": "<specification SHA-256>",
+    "path": "tests/orders.test.js",
+    "line": 1,
+    "sha256": "<test file SHA-256>",
+    "executed": true,
+    "status": "PASS",
+    "exitCode": 0
+  }]
+}
+```
+
+The test path, line and hash must match an explicit F-013 test link; the recorded outcome must pertain to behavior exercised by that test. A positive result requires `PASS` and exit 0; a negative result uses `FAIL` and a nonzero exit code. `NOT_RUN`, a discovered test, a marker alone or an aggregate `verification-run` result lacks per-requirement attribution. Evidence is attributed to the supplied private record by its SHA-256 and entry index. The preview checks consistency and freshness of those assertions; it does not independently execute or authenticate the run.
+
+JSON schema 1 includes the observed scope, fingerprint, document and discovery gaps, evidence provenance, rejected entries and findings. All findings require owner review.
+
+| Finding | Meaning |
+| --- | --- |
+| `VERIFIED` | A declared clause has an explicitly linked source file and a matching executed test result that passed on the pinned observed snapshot. |
+| `PARTIAL` | Linked evidence exists, with insufficient positive execution evidence or a recorded failure. |
+| `NOT_FOUND` | No matching evidence for the declared clause was found in the completely inspected scope. This makes no claim about feature absence. |
+| `UNKNOWN` | Scope or inputs were incomplete, stale, ambiguous, unsupported or insufficient for a conclusion. |
+| `CONFLICT` | Conflicting clauses or attributable positive and negative results coexist. The output retains both references. |
+
+The fingerprint includes the descriptor, clause versions and links, inventory metadata, and bounded content hashes for observed source, test, configuration and manifest files. Changes to those inputs invalidate older records. Discovery and mapping budgets still apply. The private results file is limited to 256 KiB and 128 results. Unpinned code/configuration or a partial discovery makes the snapshot incomplete. The fingerprint covers the inspected scope; excluded inputs, external dependencies and the runtime environment may also affect behavior and still require review. Relative paths may be sensitive. Output omits raw source and evidence prose, executes no repository scripts, and writes no reports, Registry, checkpoint or lifecycle records.
+
 ### Master Prompt intake
 
 Use the state directory already initialized or adopted with Autopilot. Intake requires an explicit private split root outside the project and its Git worktrees.

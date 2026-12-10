@@ -14,6 +14,8 @@ Use `autopilot discover --project ./checkout --json` to inventory an existing pr
 
 Use `autopilot map-requirements` to review versioned specification clauses and traceable draft feature candidates. See [Requirements and feature mapping](docs/COMPATIBILITY.md#requirements-and-feature-mapping).
 
+Use `autopilot gap-analysis` to review which mapped requirements have attributable verification evidence. See [Evidence-based gap analysis](docs/COMPATIBILITY.md#evidence-based-gap-analysis).
+
 ## Quick start
 
 ```bash
