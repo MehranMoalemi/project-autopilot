@@ -10,6 +10,8 @@ Start with `autopilot onboard` to inspect a project and explicitly choose whethe
 
 After setting up a managed private state directory, use `autopilot intake` to preview a Master Prompt and its draft plan. The separate `--bootstrap` flag authorizes archiving. See [Master Prompt intake](docs/COMPATIBILITY.md#master-prompt-intake).
 
+Use `autopilot discover --project ./checkout --json` to inventory an existing project before adoption. See [Brownfield discovery](docs/COMPATIBILITY.md#brownfield-discovery) for scope and budgets.
+
 ## Quick start
 
 ```bash

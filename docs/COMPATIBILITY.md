@@ -63,6 +63,21 @@ autopilot onboard --project ./app --state-dir ../private-state --mode adopt
 
 By default the preview inspects the project directory for management state. Pass `--state-dir` to inspect a separate private root, including one that does not yet exist. Onboarding does not look up or save checkout mappings. A Master Prompt reference must be a nonempty regular Markdown or text file within one of the explicit roots. Relative references use the project root and native path separators. Onboarding checks metadata only. Use the separate intake command to read and archive the file.
 
+### Brownfield discovery
+
+```sh
+autopilot discover --project ./checkout
+autopilot discover --project ./checkout --subproject apps/web --state-dir /local/private-state --max-files 100 --json
+```
+
+Discovery scans one source root or an explicit forward-slash relative subproject. It works on dirty checkouts and performs no writes, installs, project script execution or uploads. The optional separate state root is checked for ownership and overlap and inspected only for known Autopilot marker metadata. Discovery never traverses its files or verifies the managed policy contents.
+
+JSON schema 1 reports observed inventory paths, sizes and file categories, package declaration counts and known dependency/script names, framework signals, structure hints, management markers, budget usage, exclusion counts and coverage gaps. Source code, configuration, documentation and non-Node manifests are inventoried by metadata. For bounded `package.json` files, only derived counts and known names are emitted. Script bodies, dependency values and arbitrary manifest fields are omitted. Framework and workspace signals require review. A conflicting framework signal indicates a config filename without a matching declaration in a readable sibling manifest. It cannot establish that frameworks are incompatible or determine project architecture.
+
+Default ceilings are 2,048 directory entries, 512 regular files, 256 KiB of actual manifest reads, 1,500 ms and six levels below the selected directory. Each manifest is limited to 64 KiB. Lower the first four limits with `--max-paths`, `--max-files`, `--max-bytes` and `--max-ms`. Time is checked between operations, including between manifest reads. Blocking filesystem calls and root resolution may overrun the deadline. A directory that exhausts the remaining entry budget is omitted as a unit so its filesystem enumeration order cannot affect the accepted inventory. Fixed exclusions cover hidden files, credential-like names, known private intake and state paths, common generated/vendor/cache directories, nested checkouts, links and special files. Discovery does not interpret arbitrary ignore files. Review relative filenames before sharing output.
+
+`DISCOVERED` exits 0 for both `COMPLETE_WITHIN_SCOPE` and `PARTIAL`. Check `coverage` and `gaps` before drawing conclusions from missing entries. Invalid roots, scope, options or budgets exit 2 with a stable diagnostic. Discovery does not offer apply or report persistence.
+
 ### Master Prompt intake
 
 Use the state directory already initialized or adopted with Autopilot. Intake requires an explicit private split root outside the project and its Git worktrees.

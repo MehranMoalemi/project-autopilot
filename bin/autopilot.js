@@ -22,6 +22,7 @@ import {agentProfile} from '../src/agent-profile.js';
 import {contextAnalytics} from '../src/analytics.js';
 import {formatOnboarding,onboard} from '../src/onboard.js';
 import {intake} from '../src/intake.js';
+import {discover,discoveryLimits} from '../src/discovery.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -30,6 +31,7 @@ Usage: autopilot <command> [options]
   analytics        Measure one read-only context preview (verification-run supports --measure)
   onboard          Recommended first-run preview [--mode new|adopt|inspect] [--master-prompt FILE]
   intake --from FILE --state-dir DIR [--bootstrap]  Preview a Master Prompt or explicitly archive it privately
+  discover         Read-only project inventory [--subproject REL] [--max-paths N] [--max-files N] [--max-bytes N] [--max-ms N]
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -68,8 +70,10 @@ See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 const registryBaselineOptions=['expect-registry-sha256','expect-checkpoint-sha256'];
 const onboardingOptions=['mode','master-prompt'];
+const discoveryOptions=['subproject','max-paths','max-ms'];
 function parse(argv,positional) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions,...onboardingOptions]);
+  for(const key of discoveryOptions)valueOpts.add(key);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
@@ -80,6 +84,7 @@ function parse(argv,positional) {
     if(key==='agent'&&Object.hasOwn(options,key))throw new Error('Agent profile requires exactly one --agent');
     if(Object.hasOwn(options,key)&&argv.includes('verification-run'))throw new Error('Duplicate verification option');
     if(Object.hasOwn(options,key)&&argv.includes('intake'))throw new Error('Duplicate intake option');
+    if(Object.hasOwn(options,key)&&argv.includes('discover'))throw new Error('Duplicate discovery option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
@@ -109,6 +114,18 @@ function printIntake(result,json) {
   print(result,json);
   if(result.status==='BLOCKED')process.exitCode=2;
 }
+function printDiscovery(result,json) {
+  const lines=[result.code];
+  if(result.code==='DISCOVERED') {
+    lines.push(`Coverage: ${result.coverage}; files: ${result.usage.files}; content bytes: ${result.usage.bytesRead}`,
+      `Autopilot: ${result.management.state}; structure: ${result.structure.status}`,
+      ...result.gaps.map(gap=>`Gap: ${gap}`),
+      ...Object.entries(result.excluded).map(([reason,count])=>`Excluded: ${reason} (${count})`),
+      ...result.frameworks.map(item=>`${item.status}: ${item.framework??item.evidence}${item.path?' — '+item.path:''}`),
+      ...result.inventory.map(item=>`${item.kind}: ${item.path}`));
+  } else process.exitCode=2;
+  print(json?result:lines.join('\n'),json);
+}
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const positional=[];
   let parsed;
@@ -116,9 +133,24 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   catch(error) {
     if(positional[0]==='onboard')return invalidOnboardingOption(argv.includes('--json'));
     if(positional[0]==='intake')return printIntake({status:'BLOCKED',code:'INVALID_OPTION',wrote:false},argv.includes('--json'));
+    if(positional[0]==='discover')return printDiscovery({code:'INVALID_OPTION'},argv.includes('--json'));
     throw error;
   }
   const {command,args,options:o}=parsed;
+  if(command==='discover') {
+    const allowed=['project','state-dir','json',...discoveryOptions,'max-files','max-bytes'];
+    if(Object.keys(o).some(key=>!allowed.includes(key)))return printDiscovery({code:'INVALID_OPTION'},!!o.json);
+    const limits={...discoveryLimits};
+    for(const [option,key] of Object.entries({'max-paths':'maxPaths','max-files':'maxFiles','max-bytes':'maxBytes','max-ms':'maxMs'})) {
+      if(o[option]===undefined)continue;
+      const value=Number(o[option]);
+      if(!/^\d+$/.test(o[option])||value<1||value>limits[key])return printDiscovery({code:'INVALID_BUDGET'},!!o.json);
+      limits[key]=value;
+    }
+    if(o.project?.split(/[\\/]/).includes('..'))return printDiscovery({code:'INVALID_ROOTS'},!!o.json);
+    return printDiscovery(discover(path.resolve(cwd,o.project||'.'),o['state-dir'],{subproject:o.subproject,limits}),!!o.json);
+  }
+  if(discoveryOptions.some(key=>Object.hasOwn(o,key)))throw new Error('Discovery options require discover');
   if(command==='intake') {
     const allowed=['project','state-dir','from','json','dry-run','bootstrap'];
     if(!o.from || (o.bootstrap && o['dry-run']) || Object.keys(o).some(key=>!allowed.includes(key))) {

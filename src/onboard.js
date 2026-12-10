@@ -84,16 +84,18 @@ function promptReference(roots, reference) {
   throw new Error('Invalid prompt reference');
 }
 
-function scopedEntries(root, directory, limit) {
+export function scopedEntries(root, directory, limit, {beforeRead=()=>true,onEntry=()=>{}}={}) {
   const safe = ensureSafe(root,directory);
   if (!fs.lstatSync(safe).isDirectory()) throw new Error('Unsafe directory');
   const handle = fs.opendirSync(safe);
   try {
     const entries=[];
     while (entries.length<limit) {
+      if (!beforeRead()) return null;
       const entry=handle.readSync();
       if (entry===null) return entries.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
       entries.push(entry);
+      onEntry();
     }
     return null;
   } finally { handle.closeSync(); }
