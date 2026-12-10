@@ -223,7 +223,7 @@ export async function onboard(project,stateDir,{
   const instruction=result.management.state==='MANAGED'
     ? 'Managed state already exists. Review it with doctor and resume-plan before any separate setup decision.'
     : mode==='new'
-    ? prompt?'Keep the designated original for the future intake step.':'Designate the original with --master-prompt before future intake.'
+    ? prompt?'Preview the designated original with autopilot intake after private state setup.':'Designate the original with --master-prompt, then preview it separately with autopilot intake.'
     :'Identify the applicable specification, if any, before future adoption.';
   return {...result,code:'MODE_SELECTED',next:`${instruction} ${pending}`};
 }

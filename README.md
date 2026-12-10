@@ -8,6 +8,8 @@ The published npm package is `project-autopilot-docs-cli`. This package does not
 
 Start with `autopilot onboard` to inspect a project and explicitly choose whether to start new, adopt existing work, or inspect only. Onboarding is a read-only preview. State setup still uses the existing technical commands below. See [onboarding modes and scan limits](docs/COMPATIBILITY.md#project-onboarding).
 
+After setting up a managed private state directory, use `autopilot intake` to preview a Master Prompt and its draft plan. The separate `--bootstrap` flag authorizes archiving. See [Master Prompt intake](docs/COMPATIBILITY.md#master-prompt-intake).
+
 ## Quick start
 
 ```bash

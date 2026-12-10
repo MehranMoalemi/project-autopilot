@@ -5,7 +5,7 @@ const approvedPackageDocs = new Set(['docs/COMPATIBILITY.md','docs/PUBLISHING.md
 const sentinel=['PRIVATE','SELF','DOGFOODING','SENTINEL'].join('_');
 const sensitiveContent = new RegExp(`(?:${sentinel}|(?:API_KEY|ACCESS_TOKEN|PASSWORD|SECRET)\\s*[:=]\\s*["']?[A-Za-z0-9_/-]{16,})`,'i');
 
-const privatePath = name => /^(?:\.autopilot\/(?:POLICY\.md$|config\.json$|install\.json$|backups\/|upgrade\/|\.update\.lock(?:\.handoff)?$)|\.agent\/(?:state\.json$|recovery\/)|docs\/(?:visual-report\/|FEATURE_REGISTRY\.json$|bugs\/BUG_REGISTRY\.json$|progress\/(?:PROJECT_STATUS\.md$|INCOMPLETE_FEATURES\.md$|PROMPT_REPORTS\/)|intake\/ORIGINAL_PROJECT_PROMPT\.md$))/.test(name);
+const privatePath = name => /^(?:\.autopilot\/(?:POLICY\.md$|config\.json$|install\.json$|backups\/|upgrade\/|\.update\.lock(?:\.handoff)?$)|\.agent\/(?:state\.json$|recovery\/)|docs\/(?:visual-report\/|FEATURE_REGISTRY\.json$|bugs\/BUG_REGISTRY\.json$|progress\/(?:PROJECT_STATUS\.md$|INCOMPLETE_FEATURES\.md$|PROMPT_REPORTS\/)|intake\/(?!\.gitkeep$)))/.test(name);
 
 function gitPaths() {
   return execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean);

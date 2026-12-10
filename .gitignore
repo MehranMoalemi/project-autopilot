@@ -17,5 +17,6 @@
 /docs/progress/PROJECT_STATUS.md
 /docs/progress/INCOMPLETE_FEATURES.md
 /docs/progress/PROMPT_REPORTS/
-/docs/intake/ORIGINAL_PROJECT_PROMPT.md
+/docs/intake/*
+!/docs/intake/.gitkeep
 /docs/visual-report/
