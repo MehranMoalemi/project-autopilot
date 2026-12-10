@@ -61,7 +61,22 @@ autopilot onboard --project ./app --mode new --master-prompt "idea.md"
 autopilot onboard --project ./app --state-dir ../private-state --mode adopt
 ```
 
-By default the preview inspects the project directory for management state. Pass `--state-dir` to inspect a separate private root, including one that does not yet exist. Onboarding does not look up or save checkout mappings. A Master Prompt reference must be a nonempty regular Markdown or text file within one of the explicit roots. Relative references use the project root and native path separators. The preview checks its metadata only and never archives it.
+By default the preview inspects the project directory for management state. Pass `--state-dir` to inspect a separate private root, including one that does not yet exist. Onboarding does not look up or save checkout mappings. A Master Prompt reference must be a nonempty regular Markdown or text file within one of the explicit roots. Relative references use the project root and native path separators. Onboarding checks metadata only. Use the separate intake command to read and archive the file.
+
+### Master Prompt intake
+
+Use the state directory already initialized or adopted with Autopilot. Intake requires an explicit private split root outside the project and its Git worktrees.
+
+```sh
+autopilot intake --project ./my-project --state-dir /local/private-state --from master.md --json
+autopilot intake --project ./my-project --state-dir /local/private-state --from master.md --bootstrap --json
+```
+
+Relative input paths resolve from `--project`. Intake accepts nonempty UTF-8 `.md`, `.markdown`, and `.txt` files up to 256 KiB and 200 extracted blocks. It rejects symlinks, parent traversal, binary control characters, malformed UTF-8 and likely credentials. Credential detection is heuristic. If blocked for secret review, inspect and sanitize the source locally before resubmitting it. Errors use a `BLOCKED` status and exit 2. Output includes hashes and line references and omits source prose and absolute private paths.
+
+Preview is read-only. After reviewing its references alongside the input, authorize a write separately with `--bootstrap`. Under the shared operation lock, intake publishes a new private directory at `docs/intake/MASTER_PROMPT/` containing the original bytes in `ORIGINAL_PROJECT_PROMPT.md`, the source filename and SHA-256 in `receipt.json`, and the private draft in `plan.json`. An identical archived original with a valid receipt is a no-op. A different original or an existing legacy `docs/intake/ORIGINAL_PROJECT_PROMPT.md` requires manual review. A process interruption before publication may leave a private staging directory and an operation lock. Inspect them locally before clearing either. The lock coordinates Autopilot writers, while filesystem changes by external processes remain outside its guarantees.
+
+The planner uses headings, paragraphs and list boundaries to propose source-linked candidates for human review. Even extracted requirements are provisional. The draft gives acceptance prompts and questions for each candidate and leaves dependencies, priorities and MVP decisions open. Review the private draft and original together for semantic interpretation and concrete acceptance conditions. The operation runs locally without a model or project scripts. A separate review and explicitly authorized Registry batch are required to register tasks. Keep the entire intake directory private.
 
 The source probe examines at most 256 directory entries and four directory levels below the source root. Its signals are nonempty source and test-like files, entry/scaffold-like filenames, possible project documents, and the presence of a Git marker. It skips common generated/vendor and hidden paths, does not traverse nested Git scopes or symlinks, and never reads source content or executes repository scripts. It reports incomplete evidence and uses `UNCERTAIN` when needed. A prompt combined with an otherwise empty inspected project can support `NEW_INTENT`. Source metadata cannot certify a business requirement or the absence of implementation outside the inspected scope. The management probe reads only recognized state files, capped at 256 KiB per file, and checks managed bridge/policy integrity. It leaves detailed diagnosis to `doctor` and `resume-plan`. Inspection is point-in-time and assumes no concurrent filesystem redirection.
 

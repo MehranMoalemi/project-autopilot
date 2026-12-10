@@ -21,6 +21,7 @@ import {taskTransition} from '../src/task-transition.js';
 import {agentProfile} from '../src/agent-profile.js';
 import {contextAnalytics} from '../src/analytics.js';
 import {formatOnboarding,onboard} from '../src/onboard.js';
+import {intake} from '../src/intake.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -28,6 +29,7 @@ Usage: autopilot <command> [options]
 
   analytics        Measure one read-only context preview (verification-run supports --measure)
   onboard          Recommended first-run preview [--mode new|adopt|inspect] [--master-prompt FILE]
+  intake --from FILE --state-dir DIR [--bootstrap]  Preview a Master Prompt or explicitly archive it privately
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -68,7 +70,7 @@ const registryBaselineOptions=['expect-registry-sha256','expect-checkpoint-sha25
 const onboardingOptions=['mode','master-prompt'];
 function parse(argv,positional) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions,...onboardingOptions]);
-  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure']);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
@@ -77,6 +79,7 @@ function parse(argv,positional) {
     if(registryBaselineOptions.includes(key)&&Object.hasOwn(options,key))throw new Error('Duplicate Registry baseline option');
     if(key==='agent'&&Object.hasOwn(options,key))throw new Error('Agent profile requires exactly one --agent');
     if(Object.hasOwn(options,key)&&argv.includes('verification-run'))throw new Error('Duplicate verification option');
+    if(Object.hasOwn(options,key)&&argv.includes('intake'))throw new Error('Duplicate intake option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
@@ -102,15 +105,27 @@ function invalidOnboardingOption(json) {
   print(json?result:formatOnboarding(result),json);
   process.exitCode=2;
 }
+function printIntake(result,json) {
+  print(result,json);
+  if(result.status==='BLOCKED')process.exitCode=2;
+}
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const positional=[];
   let parsed;
   try {parsed=parse(argv,positional);}
   catch(error) {
     if(positional[0]==='onboard')return invalidOnboardingOption(argv.includes('--json'));
+    if(positional[0]==='intake')return printIntake({status:'BLOCKED',code:'INVALID_OPTION',wrote:false},argv.includes('--json'));
     throw error;
   }
   const {command,args,options:o}=parsed;
+  if(command==='intake') {
+    const allowed=['project','state-dir','from','json','dry-run','bootstrap'];
+    if(!o.from || (o.bootstrap && o['dry-run']) || Object.keys(o).some(key=>!allowed.includes(key))) {
+      return printIntake({status:'BLOCKED',code:'INVALID_OPTION',wrote:false},!!o.json);
+    }
+    return printIntake(intake(path.resolve(cwd,o.project||'.'),o['state-dir'],{from:o.from,bootstrap:!!o.bootstrap}),!!o.json);
+  }
   if(command==='onboard') {
     const allowed=['project','state-dir','json',...onboardingOptions];
     if(Object.keys(o).some(key=>!allowed.includes(key)))return invalidOnboardingOption(!!o.json);
@@ -120,6 +135,7 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     return;
   }
   if(onboardingOptions.some(key=>Object.hasOwn(o,key)))throw new Error('Use onboarding options with autopilot onboard');
+  if(o.bootstrap)throw new Error('--bootstrap requires intake');
   if(registryBaselineOptions.some(key=>Object.hasOwn(o,key))&&(command!=='registry'||args[0]!=='add'))throw new Error('Registry baseline options are only for registry add');
   if(o.measure && command!=='verification-run')throw new Error('--measure requires verification-run');
   if(o.agent && command!=='prompt')throw new Error('Agent profile selection requires autopilot prompt');

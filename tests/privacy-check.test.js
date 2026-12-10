@@ -39,6 +39,16 @@ test('privacy gate rejects untracked operational data from npm package',t=>{
   assert.throws(()=>check(root),error=>/npm package/.test(error.stderr)&&!error.stderr.includes('synthetic-only'));
 });
 
+test('privacy gate blocks private intake plans in the Git index and npm package',t=>{
+  const root=fixture(t),relative='docs/intake/MASTER_PROMPT/plan.json';
+  const file=path.join(root,relative);
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  fs.writeFileSync(file,'{"text":"synthetic-only"}');
+  assert.throws(()=>check(root),error=>/operational state would enter the npm package/.test(error.stderr)&&!error.stderr.includes('synthetic-only'));
+  execFileSync('git',['-C',root,'add',relative]);
+  assert.throws(()=>check(root),error=>/operational state is tracked in Git/.test(error.stderr)&&!error.stderr.includes('synthetic-only'));
+});
+
 test('privacy gate rejects a new document with an innocuous name',t=>{
   const root=fixture(t);
   fs.writeFileSync(path.join(root,'docs','notes.md'),'synthetic-only');
