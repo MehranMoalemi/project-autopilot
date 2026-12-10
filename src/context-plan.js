@@ -11,7 +11,7 @@ function budget(value, fallback) {
   if(!/^[1-9]\d*$/.test(String(value))||!Number.isSafeInteger(Number(value)))throw new Error('Context budgets must be positive safe integers');
   return Number(value);
 }
-function referenceParts(relative) {
+export function referenceParts(relative) {
   if(typeof relative!=='string'||!relative||relative.includes('\\')||relative.includes(':')||path.posix.isAbsolute(relative)||relative.split('/').some(p=>['..','.',''].includes(p)))throw new Error('unsafe-reference');
   const parts=relative.split('/');
   if(process.platform==='win32'&&parts.some(part=>/[ .]$/.test(part)))throw new Error('unsafe-reference');
