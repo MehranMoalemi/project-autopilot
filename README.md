@@ -12,6 +12,8 @@ After setting up a managed private state directory, use `autopilot intake` to pr
 
 Use `autopilot discover --project ./checkout --json` to inventory an existing project before adoption. See [Brownfield discovery](docs/COMPATIBILITY.md#brownfield-discovery) for scope and budgets.
 
+Use `autopilot map-requirements` to review versioned specification clauses and traceable draft feature candidates. See [Requirements and feature mapping](docs/COMPATIBILITY.md#requirements-and-feature-mapping).
+
 ## Quick start
 
 ```bash
