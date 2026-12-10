@@ -29,7 +29,7 @@ function validPath(relative) {
   }
 }
 
-function readInputs(roots) {
+export function readInputs(roots) {
   const cache=new Map();
   let used=0;
   return function read(ref,{internal=false}={}) {
@@ -129,19 +129,23 @@ function registryRefs(roots,read,documents) {
   } catch { return {status:'UNAVAILABLE',references:[]}; }
 }
 
-export function mapRequirements(project,stateDir,{from,includeIntake=false,subproject}={}) {
+export function mapRequirements(project,stateDir,{from,includeIntake=false,subproject,fingerprint=false}={}) {
   try {
     if ([project,stateDir].some(value=>value&&(/^[\\/]{2}/.test(value)||value.split(/[\\/]/).includes('..')))) reject('INVALID_ROOTS');
     const roots=resolveRoots(project,stateDir,{metadataOnly:true});
     if (includeIntake&&!roots.split) reject('PRIVATE_STATE_REQUIRED');
     const read=readInputs(roots);
-    let config={};
+    let config={}, descriptorSha256=null;
     if (from!==undefined) {
       const root=from.startsWith('state:')?'state':'source';
       const relative=from.replace(/^(?:state|source):/,'');
       if (root==='state'&&!roots.split) reject('PRIVATE_STATE_REQUIRED');
       if (!relative.endsWith('.json')) reject('INVALID_MAPPING_INPUT');
-      try { config=JSON.parse(text(read({root,path:relative}).bytes)); }
+      try {
+        const descriptor=read({root,path:relative});
+        descriptorSha256=descriptor.sha256;
+        config=JSON.parse(text(descriptor.bytes));
+      }
       catch { reject('INVALID_MAPPING_INPUT'); }
     }
     if (!object(config) || Object.keys(config).some(key=>!['specifications','links','dependencies'].includes(key))) reject('INVALID_MAPPING_INPUT');
@@ -236,10 +240,26 @@ export function mapRequirements(project,stateDir,{from,includeIntake=false,subpr
       coverage:item.flags.length||item.origin==='INFERRED'?'UNCERTAIN':item.evidence.length?'MAPPED':'UNMAPPED',
       acceptanceCriteria:[item.origin==='INFERRED'?'Review the observed file to establish behavior and define a testable condition.'
         :'Confirm the cited clause and define an observable condition before accepting the proposal.']}));
-    return {schema:1,code:'MAPPING_PREVIEW',coverage:inventory.coverage==='PARTIAL'||gaps.size||documents.some(doc=>doc.status!=='READ')||rejectedLinks.length||rejectedDependencies.length
+    const result={schema:1,code:'MAPPING_PREVIEW',coverage:inventory.coverage==='PARTIAL'||gaps.size||documents.some(doc=>doc.status!=='READ')||rejectedLinks.length||rejectedDependencies.length
       ?'PARTIAL':'REVIEW_REQUIRED',specification:inputs.length?'DESIGNATED':'ABSENT',documents,requirements,rejectedLinks,rejectedDependencies,
       gaps:[...gaps],discovery:{scope:inventory.scope,coverage:inventory.coverage,gaps:inventory.gaps},
       registry:registryRefs(roots,read,documents)};
+    if (fingerprint) {
+      const versions=[];
+      let unpinned=0;
+      for (const item of inventory.inventory) {
+        if (!['source','test','configuration','manifest'].includes(item.kind)) continue;
+        const relative=subproject?`${subproject}/${item.path}`:item.path;
+        try { versions.push([relative,read({root:'source',path:relative}).sha256]); }
+        catch { unpinned++; }
+      }
+      result.snapshot={sha256:sha(JSON.stringify({
+        descriptorSha256,versions,inventory:{scope:inventory.scope,coverage:inventory.coverage,files:inventory.inventory,
+          excluded:inventory.excluded,gaps:inventory.gaps},
+        documents,requirements,rejectedLinks,rejectedDependencies,gaps:result.gaps,
+      })),complete:inventory.coverage!=='PARTIAL'&&unpinned===0,unpinned};
+    }
+    return result;
   } catch(error) {
     const publicCodes=['INVALID_ROOTS','INVALID_SCOPE','INVALID_MAPPING_INPUT','PRIVATE_STATE_REQUIRED','UNSAFE_REFERENCE','DUPLICATE_DOCUMENT_REFERENCE'];
     return {code:publicCodes.includes(error.message)?error.message:'MAPPING_UNAVAILABLE'};
