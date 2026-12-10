@@ -49,6 +49,26 @@ Use SemVer: PATCH fixes without data format changes; MINOR new compatible tools/
 
 Summaries exist only in memory and local command output. Keep that output private. Analytics writes no files and performs no telemetry transmission. As a result there are no analytics records to retain, recover or rewrite. Existing verification evidence is written only through the usual execution path and does not contain the new summary. Explicitly trusted npm scripts retain their existing ability to perform their own I/O.
 
+## Project onboarding
+
+`autopilot onboard` is the recommended first-run preview. It independently reports Autopilot management state (`UNINITIALIZED`, `LEGACY`, `MANAGED`, or `INVALID_OR_UNCERTAIN`) and development stage (`NEW_INTENT`, `DEVELOPMENT_UNDERWAY`, or `UNCERTAIN`). In an interactive terminal it displays evidence before asking for `new`, `adopt`, `inspect` or `cancel`. In CI, a noninteractive shell or with `--json`, use an explicit `--mode`. Without it the result is `MODE_REQUIRED` and stdin is not read. A recommendation never selects a mode.
+
+Examples:
+
+```sh
+autopilot onboard --project ./app --mode inspect --json
+autopilot onboard --project ./app --mode new --master-prompt "idea.md"
+autopilot onboard --project ./app --state-dir ../private-state --mode adopt
+```
+
+By default the preview inspects the project directory for management state. Pass `--state-dir` to inspect a separate private root, including one that does not yet exist. Onboarding does not look up or save checkout mappings. A Master Prompt reference must be a nonempty regular Markdown or text file within one of the explicit roots. Relative references use the project root and native path separators. The preview checks its metadata only and never archives it.
+
+The source probe examines at most 256 directory entries and four directory levels below the source root. Its signals are nonempty source and test-like files, entry/scaffold-like filenames, possible project documents, and the presence of a Git marker. It skips common generated/vendor and hidden paths, does not traverse nested Git scopes or symlinks, and never reads source content or executes repository scripts. It reports incomplete evidence and uses `UNCERTAIN` when needed. A prompt combined with an otherwise empty inspected project can support `NEW_INTENT`. Source metadata cannot certify a business requirement or the absence of implementation outside the inspected scope. The management probe reads only recognized state files, capped at 256 KiB per file, and checks managed bridge/policy integrity. It leaves detailed diagnosis to `doctor` and `resume-plan`. Inspection is point-in-time and assumes no concurrent filesystem redirection.
+
+Choosing a mode or cancelling does not change project state. Selecting `new` when there is developed-project evidence returns `MODE_CONFLICT`. Setup, prompt archiving, planning, adoption and Registry registration are outside this preview. Existing `init`, `adopt` and `update` behavior is unchanged, and npm installation never presents an onboarding prompt.
+
+Interactive selections require Enter. EOF and Ctrl+C cancel. With `onboard` followed by its options, invalid argument syntax returns `INVALID_OPTION` and an unsupported mode returns `INVALID_MODE`; both exit with status 2. Documentation examples and conventional app routing scaffolds do not establish development on their own. When a scan reaches a limit, missing signals are not reported as evidence of absence.
+
 ## Agent profiles
 
 Run `autopilot prompt --agent codex` or `autopilot prompt --agent claude` after `init` or `update` / `adopt`. Use the same roots for the profile and subsequent commands. Paste the output into the chosen session. The selection applies to one invocation. Both ordinary profile output and `--dry-run` are read-only and produce identical text. Plain `prompt` still prints the original intake template.

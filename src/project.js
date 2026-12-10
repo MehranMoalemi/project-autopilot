@@ -210,14 +210,14 @@ export function inspect(root) {
   return {status:issues.length?'WARN':'PASS',installedVersion:m?.packageVersion||null,cliVersion:PACKAGE.version,source:detect(root),issues};
 }
 export function fileJSON(root,rel,readFile) {return json(path.resolve(root),rel,readFile);}
-export function readText(root,rel) {return read(path.resolve(root),rel)?.toString('utf8')||null;}
+export function readText(root,rel,readFile) {return read(path.resolve(root),rel,readFile)?.toString('utf8')||null;}
 
-export function hasManagedPolicy(root) {
+export function hasManagedPolicy(root,readFile) {
   try {
-    const manifest = json(root, MANIFEST);
+    const manifest = json(root, MANIFEST,readFile);
     if (manifest?.schemaVersion !== 1) return false;
-    const bridge = extractBridge(readText(root, 'AGENTS.md') ?? '');
-    const policy = read(root, MANAGED_POLICY);
+    const bridge = extractBridge(readText(root, 'AGENTS.md',readFile) ?? '');
+    const policy = read(root, MANAGED_POLICY,readFile);
     return !!(bridge && policy &&
       sha(bridge.text) === manifest.managed?.['AGENTS.md'] &&
       sha(policy) === manifest.managed?.[MANAGED_POLICY]);
