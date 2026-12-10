@@ -23,6 +23,7 @@ import {contextAnalytics} from '../src/analytics.js';
 import {formatOnboarding,onboard} from '../src/onboard.js';
 import {intake} from '../src/intake.js';
 import {discover,discoveryLimits} from '../src/discovery.js';
+import {mapRequirements} from '../src/requirement-map.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -32,6 +33,7 @@ Usage: autopilot <command> [options]
   onboard          Recommended first-run preview [--mode new|adopt|inspect] [--master-prompt FILE]
   intake --from FILE --state-dir DIR [--bootstrap]  Preview a Master Prompt or explicitly archive it privately
   discover         Read-only project inventory [--subproject REL] [--max-paths N] [--max-files N] [--max-bytes N] [--max-ms N]
+  map-requirements Read-only requirements mapping [--from [state:]FILE.json] [--use-intake] [--subproject REL]
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -74,7 +76,7 @@ const discoveryOptions=['subproject','max-paths','max-ms'];
 function parse(argv,positional) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions,...onboardingOptions]);
   for(const key of discoveryOptions)valueOpts.add(key);
-  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap']);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap','use-intake']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
@@ -85,6 +87,7 @@ function parse(argv,positional) {
     if(Object.hasOwn(options,key)&&argv.includes('verification-run'))throw new Error('Duplicate verification option');
     if(Object.hasOwn(options,key)&&argv.includes('intake'))throw new Error('Duplicate intake option');
     if(Object.hasOwn(options,key)&&argv.includes('discover'))throw new Error('Duplicate discovery option');
+    if(Object.hasOwn(options,key)&&argv.includes('map-requirements'))throw new Error('Duplicate mapping option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
@@ -126,6 +129,14 @@ function printDiscovery(result,json) {
   } else process.exitCode=2;
   print(json?result:lines.join('\n'),json);
 }
+function printMapping(result,json) {
+  if(result.code!=='MAPPING_PREVIEW')process.exitCode=2;
+  print(json?result:[result.code,
+    result.coverage&&`Coverage: ${result.coverage}; candidates: ${result.requirements.length}`,
+    ...((result.documents??[]).map(doc=>`${doc.status}: ${doc.root}/${doc.path}`)),
+    ...((result.requirements??[]).map(item=>`${item.id} ${item.origin} ${item.coverage} (${item.ownerReview})`)),
+  ].filter(Boolean).join('\n'),json);
+}
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const positional=[];
   let parsed;
@@ -134,9 +145,18 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     if(positional[0]==='onboard')return invalidOnboardingOption(argv.includes('--json'));
     if(positional[0]==='intake')return printIntake({status:'BLOCKED',code:'INVALID_OPTION',wrote:false},argv.includes('--json'));
     if(positional[0]==='discover')return printDiscovery({code:'INVALID_OPTION'},argv.includes('--json'));
+    if(positional[0]==='map-requirements')return printMapping({code:'INVALID_OPTION'},argv.includes('--json'));
     throw error;
   }
   const {command,args,options:o}=parsed;
+  if(command==='map-requirements') {
+    const allowed=['project','state-dir','json','from','use-intake','subproject'];
+    if(Object.keys(o).some(key=>!allowed.includes(key)))return printMapping({code:'INVALID_OPTION'},!!o.json);
+    if(o.project?.split(/[\\/]/).includes('..'))return printMapping({code:'INVALID_ROOTS'},!!o.json);
+    return printMapping(mapRequirements(path.resolve(cwd,o.project||'.'),o['state-dir'],
+      {from:o.from,includeIntake:!!o['use-intake'],subproject:o.subproject}),!!o.json);
+  }
+  if(o['use-intake'])throw new Error('--use-intake requires map-requirements');
   if(command==='discover') {
     const allowed=['project','state-dir','json',...discoveryOptions,'max-files','max-bytes'];
     if(Object.keys(o).some(key=>!allowed.includes(key)))return printDiscovery({code:'INVALID_OPTION'},!!o.json);

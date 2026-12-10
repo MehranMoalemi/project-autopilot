@@ -78,6 +78,34 @@ Default ceilings are 2,048 directory entries, 512 regular files, 256 KiB of actu
 
 `DISCOVERED` exits 0 for both `COMPLETE_WITHIN_SCOPE` and `PARTIAL`. Check `coverage` and `gaps` before drawing conclusions from missing entries. Invalid roots, scope, options or budgets exit 2 with a stable diagnostic. Discovery does not offer apply or report persistence.
 
+### Requirements and feature mapping
+
+```sh
+autopilot map-requirements --project ./checkout --subproject apps/web --json
+autopilot map-requirements --project ./checkout --state-dir /local/private-state --use-intake --json
+autopilot map-requirements --project ./checkout --state-dir /local/private-state --from state:mapping.json --json
+```
+
+The first invocation proposes only `INFERRED` code/test observations from discovery. The second reads the F-011 original and checks it against its receipt. The third reads an explicitly designated mapping descriptor. Unprefixed descriptor paths resolve from the source root; `state:` requires an explicit split root. Descriptor and evidence paths are forward-slash relative paths. Specifications may live outside the selected subproject when explicitly designated. Implementation and test links must stay inside the F-012 discovery scope.
+
+```json
+{
+  "specifications": [{"root": "source", "path": "docs/spec.md", "language": "en"}],
+  "links": [],
+  "dependencies": []
+}
+```
+
+Use UTF-8 `.md`, `.markdown` or `.txt` with language `en`, `fa` or `en-fa`. Write one selected clause per line, for example `- [REQ-1] Store the order`. The preview preserves the root, document path, SHA-256, nearest heading line and clause line. Unlabelled lines are ambiguous excerpts. A descriptor can pin a specification with `sha256` to diagnose stale revisions. An unreadable or incomplete designated document stays in the report as such.
+
+For a link, take the returned requirement `id`, add an explicit marker such as `// @requirement R-<id suffix>` in the relevant code or test, and supply `{ "requirement": "...", "specSha256": "...", "path": "src/example.js", "sha256": "...", "line": 1 }` in `links`. Both hashes and the exact marker must match. This establishes a traceable reference and leaves behavior and test validity for review. A proposed dependency uses `{ "requirement": "...", "requires": "..." }` with the two returned requirement IDs. A matching explicit Registry `source_refs` entry appears separately as a document reference.
+
+JSON schema 1 reports documents, draft candidates, discovery coverage, rejected links/dependencies and Registry references. Candidate coverage is `MAPPED`, `UNMAPPED` or `UNCERTAIN`; owner review is always required. IDs are stable for unchanged paths and line positions, and hashes guard revisions. Duplicate normalized wording, reused labels with differing text and prefix overlap are structural signals; semantic contradiction and equivalence require review. Format/language declarations and script checks are conservative, with no automatic language identification. The parser does not interpret arbitrary Markdown or instructions embedded in inputs.
+
+The preview accepts up to eight designated specifications plus the explicit intake archive, 128 candidates, 128 links and 128 dependency proposals. Reads are capped at 256 KiB per file and 1 MiB total, with discovery's own separate budgets. Output omits document text, source code, script bodies and absolute roots. It prints relative paths, which should be reviewed before sharing. A completed preview exits 0 even if coverage is partial; invalid input or roots exit 2. This command creates no draft files, executes no project code and never registers candidates.
+
+Mapping gaps and discovery gaps are reported separately. The separate `context-plan` command budgets mandatory Registry, policy and context resources. If they exceed its default 64 KiB limit, rerun that preview with a larger `--max-bytes` value, such as `262144`. This changes only the context preview budget. Mapping coverage still follows the mapping and discovery limits above.
+
 ### Master Prompt intake
 
 Use the state directory already initialized or adopted with Autopilot. Intake requires an explicit private split root outside the project and its Git worktrees.

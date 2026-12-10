@@ -5,8 +5,8 @@ import {acquireOperationLock} from './operation-lock.js';
 import {resolveRoots} from './roots.js';
 
 const maxBytes = 256 * 1024;
-const archivePath = 'docs/intake/MASTER_PROMPT';
-const originalName = 'ORIGINAL_PROJECT_PROMPT.md';
+export const archivePath = 'docs/intake/MASTER_PROMPT';
+export const originalName = 'ORIGINAL_PROJECT_PROMPT.md';
 const suspect = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk[-_]|AKIA|ASIA)[\w-]{12,}|\bBearer\s+[\w.~+/-]{8,}|\b(?:password|passwd|api[ _-]?key|(?:access|refresh)[ _-]?token|client[ _-]?secret|secret)\s*[:=]\s*["']?[^\s"'`]{4,}/i;
 
 function fail(code) {
@@ -20,24 +20,24 @@ function noSymlinks(absolute, code) {
   }
 }
 
-function readPrompt(file) {
+export function readPrompt(file,{singleLink=false,maxRead=maxBytes}={}) {
   const before = fs.lstatSync(file, {throwIfNoEntry:false});
   if (!before) fail('INPUT_MISSING');
   if (!before.isFile()) fail('UNSAFE_INPUT');
-  if (before.size > maxBytes) fail('INPUT_TOO_LARGE');
+  if (before.size > maxRead) fail('INPUT_TOO_LARGE');
   const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
   const fd = fs.openSync(file, flags);
   try {
     const opened = fs.fstatSync(fd);
-    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) fail('INPUT_CHANGED');
-    const buffer = Buffer.alloc(maxBytes + 1);
+    if (!opened.isFile() || (singleLink && opened.nlink!==1) || opened.dev !== before.dev || opened.ino !== before.ino) fail('INPUT_CHANGED');
+    const buffer = Buffer.alloc(maxRead + 1);
     let used = 0;
     while (used < buffer.length) {
       const count = fs.readSync(fd, buffer, used, buffer.length - used, null);
       if (!count) break;
       used += count;
     }
-    if (used > maxBytes) fail('INPUT_TOO_LARGE');
+    if (used > maxRead) fail('INPUT_TOO_LARGE');
     const after = fs.fstatSync(fd);
     if (after.size !== used || after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs) fail('INPUT_CHANGED');
     return buffer.subarray(0, used);
