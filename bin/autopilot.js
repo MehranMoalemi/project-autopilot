@@ -20,12 +20,14 @@ import {resumePlan} from '../src/resume-plan.js';
 import {taskTransition} from '../src/task-transition.js';
 import {agentProfile} from '../src/agent-profile.js';
 import {contextAnalytics} from '../src/analytics.js';
+import {formatOnboarding,onboard} from '../src/onboard.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
 Usage: autopilot <command> [options]
 
   analytics        Measure one read-only context preview (verification-run supports --measure)
+  onboard          Recommended first-run preview [--mode new|adopt|inspect] [--master-prompt FILE]
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -63,14 +65,15 @@ Upgrade: autopilot upgrade --dry-run, then autopilot upgrade.
 See docs/UPGRADE.md for recovery and supported npm layouts.
 `;
 const registryBaselineOptions=['expect-registry-sha256','expect-checkpoint-sha256'];
-function parse(argv) {
-  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions]);
+const onboardingOptions=['mode','master-prompt'];
+function parse(argv,positional) {
+  const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions,...onboardingOptions]);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure']);
-  const positional=[];
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
     const key=arg.slice(2);
+    if(onboardingOptions.includes(key)&&Object.hasOwn(options,key))throw new Error('Duplicate onboarding option');
     if(registryBaselineOptions.includes(key)&&Object.hasOwn(options,key))throw new Error('Duplicate Registry baseline option');
     if(key==='agent'&&Object.hasOwn(options,key))throw new Error('Agent profile requires exactly one --agent');
     if(Object.hasOwn(options,key)&&argv.includes('verification-run'))throw new Error('Duplicate verification option');
@@ -94,8 +97,29 @@ function recommendationText(task, reason, advice) {
   lines.push(`Why: ${advice.assessment.reason}`);
   return lines.join('\n');
 }
+function invalidOnboardingOption(json) {
+  const result={code:'INVALID_OPTION',selectedMode:null,canApply:false,next:'Run autopilot help for supported onboarding options.'};
+  print(json?result:formatOnboarding(result),json);
+  process.exitCode=2;
+}
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
-  const {command,args,options:o}=parse(argv);
+  const positional=[];
+  let parsed;
+  try {parsed=parse(argv,positional);}
+  catch(error) {
+    if(positional[0]==='onboard')return invalidOnboardingOption(argv.includes('--json'));
+    throw error;
+  }
+  const {command,args,options:o}=parsed;
+  if(command==='onboard') {
+    const allowed=['project','state-dir','json',...onboardingOptions];
+    if(Object.keys(o).some(key=>!allowed.includes(key)))return invalidOnboardingOption(!!o.json);
+    const result=await onboard(path.resolve(cwd,o.project||'.'),o['state-dir'],{mode:o.mode,masterPrompt:o['master-prompt'],json:!!o.json});
+    print(o.json?result:formatOnboarding(result),!!o.json);
+    if(!['INSPECTED','MODE_SELECTED','CANCELLED'].includes(result.code))process.exitCode=2;
+    return;
+  }
+  if(onboardingOptions.some(key=>Object.hasOwn(o,key)))throw new Error('Use onboarding options with autopilot onboard');
   if(registryBaselineOptions.some(key=>Object.hasOwn(o,key))&&(command!=='registry'||args[0]!=='add'))throw new Error('Registry baseline options are only for registry add');
   if(o.measure && command!=='verification-run')throw new Error('--measure requires verification-run');
   if(o.agent && command!=='prompt')throw new Error('Agent profile selection requires autopilot prompt');
