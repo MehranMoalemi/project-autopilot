@@ -8,7 +8,8 @@ import {inspectResumeRecovery} from './resume-recovery.js';
 import {checkGitIndex,readOnlyGit} from './project-source-guard.js';
 
 const terminal=['DONE','VERIFIED','COMPLETED','CLOSED','RESOLVED'];
-const runnable=['NOT_STARTED','READY','IN_PROGRESS','TODO','OPEN'];
+// This read-only allowlist is independent of task-transition's write permissions.
+const runnable=['NOT_STARTED','READY','IN_PROGRESS','PARTIALLY_IMPLEMENTED','TODO','OPEN'];
 const checkpointPath='.agent/state.json';
 const taskKeys=['active_task','activeTask','next_task','nextTask'];
 
@@ -80,9 +81,12 @@ export function resumePlan(roots,{taskId,maxFiles,maxBytes,expectResumeSha256}={
        (state?.next_task&&state?.nextTask&&state.next_task!==state.nextTask)) {
       add(review,'Conflicting checkpoint task fields','Reconcile checkpoint explicitly with task evidence');
     }
-    const tasks=registry.records.filter(r=>r&&typeof r==='object').map(metadata);
+    const tasks=registry.records.filter(r=>r&&typeof r==='object').map(record=>({
+      ...metadata(record),
+      hasBlockers:Object.hasOwn(record,'blockers')&&(!Array.isArray(record.blockers)||record.blockers.length>0),
+    }));
     const byId=new Map(tasks.map(item=>[item.id,item]));
-    const eligible=item=>item&&runnable.includes(item.status)&&item.dependencies.every(dep=>terminal.includes(byId.get(typeof dep==='string'?dep:dep?.id)?.status));
+    const eligible=item=>item&&!item.hasBlockers&&runnable.includes(item.status)&&item.dependencies.every(dep=>terminal.includes(byId.get(typeof dep==='string'?dep:dep?.id)?.status));
     if(active&&!eligible(byId.get(active))) add(review,'Checkpoint active task is missing, closed or blocked','Review the checkpoint and task dependencies');
     if(next&&!eligible(byId.get(next))) add(review,'Checkpoint next task is missing, closed or blocked','Review the checkpoint and task dependencies');
     if(active&&taskId&&active!==taskId)add(review,'Explicit task differs from checkpoint active task','Confirm intended work before switching tasks');
@@ -93,7 +97,9 @@ export function resumePlan(roots,{taskId,maxFiles,maxBytes,expectResumeSha256}={
     result.task=plan.task;
     noEligible=!selected&&plan.blockers.length===1&&plan.blockers[0]==='No eligible task; inspect project selection constraints';
     if(!plan.ready&&!noEligible)add(evidence,'Required context or selection evidence is incomplete','Resolve context-plan blockers before resuming');
-    if(plan.task&&!eligible(byId.get(plan.task.id))) add(review,'Selected task is closed, blocked or has unfinished dependencies','Review task status and prerequisites');
+    const selectedTask=byId.get(plan.task?.id);
+    if(selectedTask?.hasBlockers) add(review,'Selected task has declared blockers or invalid blocker metadata','Review task blockers in the Registry');
+    else if(plan.task&&!eligible(selectedTask)) add(review,'Selected task is closed, blocked, has an unsupported status or has unfinished dependencies','Review task status and prerequisites');
     if((selected||noEligible)&&policy?.mode&&policy.mode!=='legacy') {
       try {
         const selection=selectNext(roots.stateRoot,registry,{state,policy});
