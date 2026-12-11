@@ -11,7 +11,7 @@ const manifestLimit = 64*1024;
 const ignored = /^(node_modules|vendor|dist|build|coverage|out|target|generated|__generated__|__pycache__|cache|tmp|temp|fixtures|examples)$/i;
 const sensitive = /(?:secret|credential|password|token|master[ _.-]*prompt|original[ _.-]*project[ _.-]*prompt)|\.(?:pem|key|pfx|p12|keystore)$/i;
 const generated = /(?:\.(?:generated|min)\.|\.lock$|^(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|next-env\.d\.ts)$)/i;
-const privatePaths = /(?:^|\/)docs\/(?:intake|visual-report|progress)(?:\/|$)|(?:^|\/)(?:FEATURE_REGISTRY|BUG_REGISTRY)\.json$/i;
+const privatePaths = /(?:^|\/)docs\/(?:intake|visual-report|progress|project-plans)(?:\/|$)|(?:^|\/)(?:FEATURE_REGISTRY|BUG_REGISTRY)\.json$/i;
 const frameworks = {next:'Next.js',react:'React',vue:'Vue',nuxt:'Nuxt',svelte:'Svelte',
   '@sveltejs/kit':'SvelteKit',express:'Express','@angular/core':'Angular','@nestjs/core':'NestJS',astro:'Astro'};
 const knownDependencies = [...Object.keys(frameworks),'typescript','vite','webpack','vitest','jest','playwright','eslint','tailwindcss'];

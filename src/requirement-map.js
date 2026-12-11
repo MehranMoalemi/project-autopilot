@@ -35,6 +35,7 @@ export function readInputs(roots) {
   return function read(ref,{internal=false}={}) {
     if (!object(ref) || !['source','state'].includes(ref.root)) reject('UNSAFE_REFERENCE');
     if (!internal) validPath(ref.path);
+    if (ref.root==='source'&&/(?:^|\/)docs\/project-plans(?:\/|$)/i.test(ref.path)) reject('UNSAFE_REFERENCE');
     const root=ref.root==='state'?roots.stateRoot:roots.sourceRoot;
     const key=JSON.stringify([root,ref.path]);
     if (cache.has(key)) return cache.get(key);
@@ -243,7 +244,8 @@ export function mapRequirements(project,stateDir,{from,includeIntake=false,subpr
         :'Confirm the cited clause and define an observable condition before accepting the proposal.']}));
     const result={schema:1,code:'MAPPING_PREVIEW',coverage:inventory.coverage==='PARTIAL'||gaps.size||documents.some(doc=>doc.status!=='READ')||rejectedLinks.length||rejectedDependencies.length
       ?'PARTIAL':'REVIEW_REQUIRED',specification:inputs.length?'DESIGNATED':'ABSENT',documents,requirements,rejectedLinks,rejectedDependencies,
-      gaps:[...gaps],discovery:{scope:inventory.scope,coverage:inventory.coverage,gaps:inventory.gaps},
+      gaps:[...gaps],discovery:{scope:inventory.scope,coverage:inventory.coverage,gaps:inventory.gaps,
+        ...(inventory.excluded.NESTED_CHECKOUT&&{nestedCheckouts:inventory.excluded.NESTED_CHECKOUT})},
       registry:registryRefs(roots,read,documents)};
     if (fingerprint) {
       const versions=[];

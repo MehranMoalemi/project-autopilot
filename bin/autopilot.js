@@ -26,6 +26,7 @@ import {discover,discoveryLimits} from '../src/discovery.js';
 import {mapRequirements} from '../src/requirement-map.js';
 import {analyzeGaps} from '../src/gap-analysis.js';
 import {projectPlan} from '../src/project-plan.js';
+import {applyProjectPlan} from '../src/project-apply.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -37,7 +38,7 @@ Usage: autopilot <command> [options]
   discover         Read-only project inventory [--subproject REL] [--max-paths N] [--max-files N] [--max-bytes N] [--max-ms N]
   map-requirements Read-only requirements mapping [--from [state:]FILE.json] [--use-intake] [--subproject REL]
   gap-analysis     Read-only evidence classification [--from [state:]FILE.json] [--use-intake] [--subproject REL] [--evidence PRIVATE_JSON]
-  project-plan     Read-only private registration planning --mode new|adopt [--decisions FILE] [--approval FILE] [--private-preview]
+  project-plan     Read-only private registration planning --mode new|adopt [--prepare-apply] [--source-manifest FILE]
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -53,6 +54,7 @@ Usage: autopilot <command> [options]
   resume-plan      Read-only recovery and resume diagnosis [--task-id ID]
   context-plan     Read-only task context preview [--task-id ID] [--max-files N] [--max-bytes N]
   registry add --from <private-json-file> [--dry-run]  Add tasks privately
+  registry add --approved-plan --expect-plan-sha256 HEX [--dry-run]  Apply a reviewed project plan
                [--expect-registry-sha256 HEX] [--expect-checkpoint-sha256 HEX]
   registry undo [--dry-run]  Restore last addition if unchanged
   next             Read-only next eligible task and recommendation
@@ -79,8 +81,8 @@ const onboardingOptions=['mode','master-prompt'];
 const discoveryOptions=['subproject','max-paths','max-ms'];
 function parse(argv,positional) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions,...onboardingOptions]);
-  for(const key of [...discoveryOptions,'decisions','approval'])valueOpts.add(key);
-  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap','use-intake','private-preview']);
+  for(const key of [...discoveryOptions,'decisions','approval','source-manifest','expect-plan-sha256'])valueOpts.add(key);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap','use-intake','private-preview','prepare-apply','approved-plan']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
@@ -94,6 +96,7 @@ function parse(argv,positional) {
     if(Object.hasOwn(options,key)&&argv.includes('map-requirements'))throw new Error('Duplicate mapping option');
     if(Object.hasOwn(options,key)&&argv.includes('gap-analysis'))throw new Error('Duplicate gap analysis option');
     if(Object.hasOwn(options,key)&&argv.includes('project-plan'))throw new Error('Duplicate project plan option');
+    if(Object.hasOwn(options,key)&&argv.includes('--approved-plan'))throw new Error('Duplicate approved plan option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
@@ -170,15 +173,25 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     throw error;
   }
   const {command,args,options:o}=parsed;
+  const planOptions=['mode','from','use-intake','subproject','evidence','decisions','approval','source-manifest'];
+  const planInput={mode:o.mode,from:o.from,includeIntake:!!o['use-intake'],subproject:o.subproject,evidence:o.evidence,
+    decisions:o.decisions,approval:o.approval,sourceManifest:o['source-manifest']};
+  if(command==='registry'&&args.length===1&&args[0]==='add'&&o['approved-plan']) {
+    const allowed=['project','state-dir','json','dry-run','approved-plan','expect-plan-sha256',...planOptions];
+    const result=Object.keys(o).some(key=>!allowed.includes(key))||o.project?.split(/[\\/]/).includes('..')
+      ?{status:'blocked',code:'INVALID_OPTION'}
+      :applyProjectPlan(path.resolve(cwd,o.project||'.'),o['state-dir'],{...planInput,dryRun:!!o['dry-run'],expectPlanSha256:o['expect-plan-sha256']});
+    if(result.status==='blocked')process.exitCode=2;
+    return print(result,true);
+  }
   if(command==='project-plan') {
-    const allowed=['project','state-dir','json','mode','from','use-intake','subproject','evidence','decisions','approval','private-preview'];
+    const allowed=['project','state-dir','json','private-preview','prepare-apply',...planOptions];
     if(Object.keys(o).some(key=>!allowed.includes(key)))return printPlan({code:'INVALID_OPTION'});
     if(o.project?.split(/[\\/]/).includes('..'))return printPlan({code:'INVALID_ROOTS'});
-    return printPlan(projectPlan(path.resolve(cwd,o.project||'.'),o['state-dir'],{mode:o.mode,from:o.from,
-      includeIntake:!!o['use-intake'],subproject:o.subproject,evidence:o.evidence,decisions:o.decisions,
-      approval:o.approval,privatePreview:!!o['private-preview']}));
+    return printPlan(projectPlan(path.resolve(cwd,o.project||'.'),o['state-dir'],{...planInput,
+      prepareApply:!!o['prepare-apply'],privatePreview:!!o['private-preview']}));
   }
-  if(['decisions','approval','private-preview'].some(key=>Object.hasOwn(o,key)))throw new Error('Plan options require project-plan');
+  if(['decisions','approval','private-preview','prepare-apply','approved-plan','source-manifest','expect-plan-sha256'].some(key=>Object.hasOwn(o,key)))throw new Error('Plan options require project-plan or registry add --approved-plan');
   if(command==='map-requirements'||command==='gap-analysis') {
     const gap=command==='gap-analysis';
     const output=gap?printGaps:printMapping;

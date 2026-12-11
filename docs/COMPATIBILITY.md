@@ -166,6 +166,29 @@ To record approval or rejection, keep a separate private JSON file containing `s
 
 The plan is a bounded diagnostic over F-011/F-013/F-014 evidence. It preserves conflict references, treats unobserved behavior as unknown and does not assume missing evidence means absent functionality. Supply an inspectable scope and current evidence. File reads and record counts are capped, including 128 decision entries and 512 existing Registry records. Hashes describe the inspected snapshot; concurrent external filesystem changes and evidence authenticity require human review.
 
+### Safe project apply and undo
+
+1. Prepare the review with `project-plan --prepare-apply`, using the same mode, mapping and decision inputs as the regular preview. Review the exact Registry diff with `--private-preview` locally. Keep plan inputs, decisions, approvals and private exports under `docs/project-plans/` in the external state root.
+2. Add `"purpose": "REGISTRY_BATCH"` to the private approval record, using the reviewed `planSha256`, `schema: 1`, `decision: "APPROVE"` and actual reviewer. `intake --bootstrap` authorizes only original intake. A bootstrap or preview approval cannot authorize this batch.
+3. Dry-run with the reviewed digest and the same inputs. When the dry-run agrees with the review, remove only `--dry-run` to register the exact batch.
+
+```sh
+autopilot project-plan --mode adopt --prepare-apply --project ./checkout --state-dir /private/state \
+  --from state:docs/project-plans/mapping.json --decisions docs/project-plans/decisions.json --private-preview
+
+autopilot registry add --approved-plan --mode adopt --project ./checkout --state-dir /private/state \
+  --from state:docs/project-plans/mapping.json --decisions docs/project-plans/decisions.json \
+  --approval docs/project-plans/approval.json --expect-plan-sha256 "$reviewed_digest" --dry-run
+
+autopilot registry undo --project ./checkout --state-dir /private/state --dry-run
+```
+
+Adopt requires one clean Git checkout. Untracked files, submodules, multiple linked worktrees, Git filters and special index flags are rejected. For `new`, use `--mode new --source-manifest docs/project-plans/source.json` in both commands. The private manifest format is `{"schema":1,"files":[{"path":"README.md","sha256":"<64 hex characters>"}]}`. An empty new root uses an empty array. The complete non-Git root may contain only the listed scaffold files (`README.md`, `LICENSE`, `LICENSE.md`, `.gitignore`), each at most 64 KiB. Real requirements come from the independently archived intake, which can originate outside that root.
+
+The command recalculates the plan and checks the exact approval, accepted batch, source, Registry and checkpoint under the shared operation lock. Dry-run follows the same read-only validation without acquiring the lock, creating backup/journal files or printing private batch contents. The writer inserts into the existing array without re-encoding prior records or wrapper metadata. Guarded operations are limited to a Registry of 256 KiB after registration and one private state root. The checkpoint is verified and never written. Changing the Registry journal, including after undo, invalidates the prior guarded plan. Direct `registry add --from` remains available for independently reviewed private batches and cannot be combined with `--approved-plan`.
+
+For recovery, inspect `registry undo --dry-run` first. Guarded undo requires the exact recorded Registry state and checkpoint with no reference to the added tasks. It restores the byte-exact prior Registry from the journal. A pending journal blocks cooperating writers. A process killed while holding a lock may leave that lock behind; inspect the private journal and lock ownership manually before recovery. Atomic replacement covers one file on the same filesystem. Journal, backup and Registry are separate files, and power loss or filesystem behavior can break durability across them. Concurrent edits outside Autopilot's lock, source snapshot limits, and the authenticity of the local approval still require care. Apply never starts work or marks a feature complete.
+
 ### Master Prompt intake
 
 Use the state directory already initialized or adopted with Autopilot. Intake requires an explicit private split root outside the project and its Git worktrees.
