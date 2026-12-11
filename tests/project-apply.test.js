@@ -126,6 +126,7 @@ test('adopt applies in a clean single checkout and rejects untracked files and s
   assert.equal(f.perform().code,'STALE_PLAN');
   assert.equal(fs.existsSync(f.journal),false);
   const clean=fixture(t,'adopt');
+  clean.git('config','filter.fixture.clean','not-a-real-program');
   assert.equal(clean.perform().status,'added');
   assert.equal(clean.git('status','--porcelain').toString(),'');
   const multiple=fixture(t,'adopt');
@@ -133,6 +134,14 @@ test('adopt applies in a clean single checkout and rejects untracked files and s
   multiple.git('worktree','add','--detach',extraTree,'HEAD');
   assert.equal(multiple.perform().code,'MULTIPLE_CHECKOUTS');
   multiple.git('worktree','remove',extraTree);
+});
+
+test('active Git filter attributes are rejected before status can invoke a filter',t=>{
+  const f=fixture(t,'adopt');
+  f.put(f.project,'.gitattributes','spec.md filter=fixture\n');
+  f.git('config','filter.fixture.clean','not-a-real-program');
+  assert.equal(f.perform().code,'SOURCE_GIT_FILTERS_UNSUPPORTED');
+  assert.equal(fs.existsSync(f.journal),false);
 });
 
 test('competing locks, changed decisions and checkpoint changes under lock preserve files',t=>{
