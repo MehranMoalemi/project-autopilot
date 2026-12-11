@@ -35,9 +35,13 @@ for (const [agent, label] of [['codex', 'Codex'], ['claude', 'Claude']]) {
     const f = fixture(t);
     f.ok('init');
     const before = f.snapshot();
+    const policy = fs.readFileSync(path.join(f.source, '.autopilot', 'POLICY.md'), 'utf8');
+    assert.match(policy, /Skip timestamp-only and formatting-only rewrites/);
+    assert.match(policy, /Reuse an existing report for that event/);
+    assert.match(policy, /Formal PR, release and publication boundaries/);
     const output = f.ok('prompt', '--agent', agent);
     assert.ok(output.startsWith(`# ${label} agent profile`));
-    for (const reference of ['.autopilot/POLICY.md', 'resume-plan', 'context-plan', 'verification-plan', '--execute --trust-checkout', 'UNAVAILABLE']) {
+    for (const reference of ['.autopilot/POLICY.md', 'Follow the managed risk policy', 'resume-plan', 'context-plan', 'verification-plan', '--execute --trust-checkout', 'UNAVAILABLE']) {
       assert.ok(output.includes(reference), reference);
     }
     assert.equal(f.ok('prompt', '--agent', agent, '--dry-run'), output);
@@ -58,15 +62,21 @@ test('adoption and repeated updates preserve user rules, generic intake and swit
   const installed = fs.readFileSync(agents, 'utf8');
   const previousBridge = `${START}\nPrevious managed bridge\n${END}`;
   fs.writeFileSync(agents, installed.slice(0, installed.indexOf(START)) + previousBridge + '\n');
+  const policyPath = path.join(f.source, '.autopilot', 'POLICY.md');
+  const installedPolicy = fs.readFileSync(policyPath);
+  const previousPolicy = 'Previous managed policy\n';
+  fs.writeFileSync(policyPath, previousPolicy);
   const manifestPath = path.join(f.source, '.autopilot', 'install.json');
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   manifest.managed['AGENTS.md'] = sha(previousBridge);
+  manifest.managed['.autopilot/POLICY.md'] = sha(previousPolicy);
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
   const beforePreview = f.snapshot();
   f.ok('update', '--dry-run');
   assert.deepEqual(f.snapshot(), beforePreview);
   f.ok('update');
   assert.equal(fs.readFileSync(agents, 'utf8'), installed);
+  assert.deepEqual(fs.readFileSync(policyPath), installedPolicy);
   const before = f.snapshot(false);
   assert.match(f.ok('prompt', '--agent', 'codex'), /^# Codex/);
   assert.match(f.ok('prompt', '--agent', 'claude'), /^# Claude/);
