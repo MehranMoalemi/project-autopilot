@@ -44,7 +44,8 @@ function adoptSource(root) {
     if(result.error||result.status!==0) fail('SOURCE_GIT_UNAVAILABLE');
     return result.stdout;
   }
-  if(fs.realpathSync(git(['rev-parse','--show-toplevel']).trim())!==root) fail('SOURCE_GIT_ROOT_REQUIRED');
+  const top=git(['rev-parse','--show-toplevel']).trim();
+  if(fs.realpathSync.native(top)!==fs.realpathSync.native(root)) fail('SOURCE_GIT_ROOT_REQUIRED');
   if(git(['worktree','list','--porcelain']).split('\n').filter(line=>line.startsWith('worktree ')).length!==1) fail('MULTIPLE_CHECKOUTS');
   const staged=git(['ls-files','-v','--stage','-z']).split('\0').filter(Boolean);
   if(staged.some(entry=>!entry.startsWith('H ')||/^H 160000 /.test(entry)||!entry.includes('\t'))) fail('SOURCE_GIT_INDEX_UNSUPPORTED');

@@ -49,7 +49,9 @@ function fixture(t,mode='new') {
   const journal=path.join(state,'.autopilot/backups/registry-add.json');
   const lock=path.join(state,'.autopilot/.update.lock');
   const plan=overrides=>projectPlan(project,state,{...options,...overrides});
-  const candidate=plan().rows[0];
+  const initial=plan();
+  assert.equal(initial.code,'PROJECT_PLAN_PREVIEW',initial.code);
+  const candidate=initial.rows[0];
   const decision={candidate:candidate.candidate,action:'ACCEPT',title:'Private fixture title',priority:'P1',mvp:'REQUIRED',acceptanceCriteria:['Private fixture acceptance']};
   privateFile('decisions.json',{schema:1,decisions:[decision]});
   options.decisions='docs/project-plans/decisions.json';
