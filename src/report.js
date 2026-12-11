@@ -120,7 +120,8 @@ function htmlPage(label,slug,body,{gsap=false,design=false}={}){
 export function report(root,{gsapCdn=false,sourceRoot=root,output}={}){
   const implicitDefault=output===undefined;
   output??='docs/visual-report';
-  root=reportRoot(path.resolve(root));sourceRoot=reportRoot(path.resolve(sourceRoot));
+  root=path.resolve(root);
+  const stateInputRoot=reportRoot(root),sourceInputRoot=reportRoot(path.resolve(sourceRoot));
   const base=ensureSafe(root,'docs');if(!fs.existsSync(base))throw new Error('docs/ folder missing');
   if(typeof output!=='string'||!output.trim()||path.isAbsolute(output)||path.win32.isAbsolute(output)||
      output.split(/[\\/]/).includes('..')||(process.platform!=='win32'&&output.includes('\\')))throw new Error('Report output must be a relative private directory');
@@ -129,13 +130,13 @@ export function report(root,{gsapCdn=false,sourceRoot=root,output}={}){
   const defaultOutput=path.join(base,'visual-report');
   if(!relative||relative.split(path.sep).some(part=>['.autopilot','.agent','node_modules'].includes(part))||out===base||base.startsWith(out+path.sep)||
      (out!==defaultOutput&&out.startsWith(defaultOutput+path.sep)))throw new Error('Report output overlaps protected state');
-  const legacyDefault=implicitDefault&&path.resolve(sourceRoot)===root&&out===defaultOutput;
+  const legacyDefault=implicitDefault&&sourceInputRoot===stateInputRoot&&out===defaultOutput;
   if(!legacyDefault&&(isGitCheckout(out)||isGitCheckout(root)))throw new Error('Report output must remain outside a Git checkout');
   const budget={remaining:MAX_TOTAL_BYTES};
-  const docs=reportDocuments(root,budget);
-  if(sourceRoot!==root)docs.push(...reportDocuments(sourceRoot,budget));
-  const registryRead=file=>readInput(root,path.relative(root,file),budget);
-  const features=findRegistry(root,'feature',registryRead),bugs=findRegistry(root,'bug',registryRead);
+  const docs=reportDocuments(stateInputRoot,budget);
+  if(sourceInputRoot!==stateInputRoot)docs.push(...reportDocuments(sourceInputRoot,budget));
+  const registryRead=file=>readInput(stateInputRoot,path.relative(stateInputRoot,file),budget);
+  const features=findRegistry(stateInputRoot,'feature',registryRead),bugs=findRegistry(stateInputRoot,'bug',registryRead);
   const counts=new Map();
   for(const record of features.records){
     const {status}=metadata(record);
@@ -156,7 +157,7 @@ export function report(root,{gsapCdn=false,sourceRoot=root,output}={}){
     if(fs.existsSync(stage)||fs.existsSync(backup))throw new Error('Interrupted report generation: leave all copies intact. The .backup directory holds the previous report; validate its manifest hashes before restoring it to the output path when output is absent. If output exists, validate it before manually removing .backup. The .stage directory may be incomplete; never restore it without validating every manifest hash. Resolve these directories manually before retrying.');
     if(fs.existsSync(out)){
       const maxOwnedBytes=16*MAX_TOTAL_BYTES;
-      const readOwned=file=>readInput(root,path.join(relative,file),{remaining:maxOwnedBytes},{maxBytes:maxOwnedBytes});
+      const readOwned=file=>readInput(stateInputRoot,path.join(relative,file),{remaining:maxOwnedBytes},{maxBytes:maxOwnedBytes});
       const old=readOwned('manifest.json').toString('utf8');
       const owner=JSON.parse(old);
       if(owner.generator!==manifest.generator||!owner.pages||typeof owner.pages!=='object')throw new Error('Report output is not owned by Autopilot');

@@ -196,9 +196,10 @@ test('report refuses a hard link and a file replaced at open time',t=>{
   assert.throws(()=>report(state),/linked report input/);
   fs.unlinkSync(target);
   fs.writeFileSync(target,'original');
+  const canonicalTarget=fs.realpathSync.native(target);
   const open=fs.openSync;
   fs.openSync=(file,...args)=>{
-    if(file===target){
+    if(file===canonicalTarget){
       fs.renameSync(target,target+'.original');
       fs.renameSync(external,target);
     }
