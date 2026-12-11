@@ -18,6 +18,8 @@ Use `autopilot gap-analysis` to review which mapped requirements have attributab
 
 Use `autopilot project-plan` to preview an owner-reviewed Registry batch. See [Human-reviewed project plan](docs/COMPATIBILITY.md#human-reviewed-project-plan).
 
+Use [Safe project apply and undo](docs/COMPATIBILITY.md#safe-project-apply-and-undo) to dry-run and register a separately approved batch in the private Registry.
+
 ## Quick start
 
 ```bash

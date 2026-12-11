@@ -55,6 +55,21 @@ test('privacy gate rejects a new document with an innocuous name',t=>{
   assert.throws(()=>check(root),error=>/unreviewed documentation/.test(error.stderr));
 });
 
+test('privacy gate blocks a project plan or Registry transaction journal in Git and npm',t=>{
+  const root=fixture(t);
+  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({name:'privacy-test',version:'1.0.0',files:['docs/','.autopilot/']}));
+  for(const relative of ['docs/project-plans/approval.json','.autopilot/backups/registry-add.json']) {
+    const file=path.join(root,relative);
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(file,'{"fixture":"synthetic-only"}');
+    assert.throws(()=>check(root),error=>/operational state would enter the npm package/.test(error.stderr)&&!error.stderr.includes('synthetic-only'));
+    execFileSync('git',['-C',root,'add','-f',relative]);
+    assert.throws(()=>check(root),error=>/operational state is tracked in Git/.test(error.stderr)&&!error.stderr.includes('synthetic-only'));
+    execFileSync('git',['-C',root,'rm','--cached','--',relative]);
+    fs.unlinkSync(file);
+  }
+});
+
 test('privacy gate rejects sensitive content in an otherwise approved package path',t=>{
   const root=fixture(t);
   fs.writeFileSync(path.join(root,'docs','README_FA.md'),'API_KEY=synthetic_private_123456789');

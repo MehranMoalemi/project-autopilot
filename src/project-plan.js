@@ -7,6 +7,7 @@ import {ensureSafe,sha} from './project.js';
 import {metadata} from './registry.js';
 import {previewRegistryAddition,registry} from './registry-add.js';
 import {resolveRoots} from './roots.js';
+import {projectSourceGuard} from './project-source-guard.js';
 
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const priorities=['P0','P1','P2','P3'];
@@ -27,8 +28,10 @@ function privateInput(read,file,code) {
   } catch { fail(code); }
 }
 
-function ensureNoRecovery(root) {
+function ensureNoRecovery(root,underRegistryLock) {
+  let registryJournalSha256=null;
   for (const lock of ['.autopilot/.update.lock','.autopilot/.update.lock.handoff']) {
+    if(underRegistryLock&&lock==='.autopilot/.update.lock')continue;
     if (fs.lstatSync(ensureSafe(root,lock),{throwIfNoEntry:false})) fail('RECOVERY_REQUIRED');
   }
   for (const [relative,field,finished] of [
@@ -39,9 +42,12 @@ function ensureNoRecovery(root) {
     const file=ensureSafe(root,relative);
     if (!fs.lstatSync(file,{throwIfNoEntry:false})) continue;
     try {
-      if(!finished.includes(parse(readPrompt(file,{singleLink:true,maxRead:1024*1024}))?.[field])) fail('RECOVERY_REQUIRED');
+      const bytes=readPrompt(file,{singleLink:true,maxRead:1024*1024});
+      if(!finished.includes(parse(bytes)?.[field])) fail('RECOVERY_REQUIRED');
+      if(relative.endsWith('/registry-add.json'))registryJournalSha256=sha(bytes);
     } catch { fail('RECOVERY_REQUIRED'); }
   }
+  return registryJournalSha256;
 }
 
 function normalization(decisions,candidates) {
@@ -88,25 +94,30 @@ function orderBatch(tasks,existing,blockers) {
   return ordered;
 }
 
-function reviewApproval(read,file,planSha256,eligible) {
+function reviewApproval(read,file,planSha256,eligible,prepareApply) {
   if (file===undefined) return {status:'PENDING'};
   const {value,sha256}=privateInput(read,file,'INVALID_APPROVAL');
   if (!object(value)||value.schema!==1||!validText(value.by,120)||
       !['APPROVE','REJECT'].includes(value.decision)||typeof value.planSha256!=='string'||!/^[a-f0-9]{64}$/.test(value.planSha256)) fail('INVALID_APPROVAL');
+  if (prepareApply&&value.purpose!=='REGISTRY_BATCH') fail('INVALID_APPROVAL_PURPOSE');
   const status=value.planSha256!==planSha256?'STALE':value.decision==='REJECT'?'REJECTED':eligible?'APPROVED':'BLOCKED';
   return {status,sha256};
 }
 
-export function projectPlan(project,stateDir,{mode,from,includeIntake,subproject,evidence,decisions,approval,privatePreview=false}={}) {
+export function projectPlan(project,stateDir,{mode,from,includeIntake,subproject,evidence,decisions,approval,privatePreview=false,
+  prepareApply=false,sourceManifest,underRegistryLock=false}={}) {
   try {
     if(!['new','adopt'].includes(mode)) fail('INVALID_PLAN_MODE');
     if(!stateDir) fail('PRIVATE_STATE_REQUIRED');
     if([project,stateDir].some(root=>/^[\\/]{2}/.test(root)||root.split(/[\\/]/).includes('..'))) fail('INVALID_ROOTS');
     if(mode==='new'&&(subproject||evidence)) fail('INVALID_PLAN_OPTIONS');
+    if(sourceManifest&&(!prepareApply||mode!=='new')) fail('INVALID_PLAN_OPTIONS');
     let roots;
     try {roots=resolveRoots(project,stateDir,{metadataOnly:true});} catch {fail('INVALID_ROOTS');}
     const read=readInputs(roots);
-    ensureNoRecovery(roots.stateRoot);
+    const registryJournalSha256=ensureNoRecovery(roots.stateRoot,underRegistryLock);
+    const sourceGuard=prepareApply?projectSourceGuard(roots.sourceRoot,mode,
+      sourceManifest?privateInput(read,sourceManifest,'INVALID_SOURCE_MANIFEST').value:undefined):null;
     const current=registry(roots.stateRoot,file=>read({
       root:'state',path:path.relative(roots.stateRoot,file).split(path.sep).join('/'),
     },{internal:true}).bytes);
@@ -135,6 +146,11 @@ export function projectPlan(project,stateDir,{mode,from,includeIntake,subproject
     }
     if(input.gaps.length || input.discovery.gaps.length || !input.snapshot.complete) blockers.add('INCOMPLETE_EVIDENCE_SCOPE');
     if(input.reviewEvidence&&!['CURRENT','NOT_SUPPLIED'].includes(input.reviewEvidence.status)) blockers.add('REVIEW_EVIDENCE_UNAVAILABLE');
+    if(prepareApply&&mode==='adopt'&&input.discovery.nestedCheckouts) blockers.add('MULTIPLE_CHECKOUTS');
+    if(prepareApply&&(input.documents.some(doc=>!['READ','INCOMPLETE'].includes(doc.status)||
+       doc.issues.some(issue=>['CLAUSE_LIMIT','UNSUPPORTED_LANGUAGE_SIGNAL'].includes(issue)))||
+       input.rejectedLinks.length||input.rejectedResults?.length||input.rejectedDependencies?.length)) blockers.add('INVALID_APPLY_EVIDENCE');
+    if(prepareApply&&candidates.some(item=>selected.has(item.requirement)&&item.status==='CONFLICT')) blockers.add('CONFLICTING_APPLY_EVIDENCE');
     const rows=candidates.map(item=>{
       const choice=choices.get(item.requirement);
       const id=selected.get(item.requirement);
@@ -159,8 +175,12 @@ export function projectPlan(project,stateDir,{mode,from,includeIntake,subproject
     const ordered=orderBatch(tasks,existing,blockers);
     let after=null;
     if(ordered.length&&!blockers.size) {
-      try {after=previewRegistryAddition(current,ordered);}
+      try {after=previewRegistryAddition(current,ordered,{preserveBytes:prepareApply});}
       catch {blockers.add('INVALID_REGISTRY_BATCH');}
+    }
+    if(prepareApply&&after?.length>256*1024) {
+      after=null;
+      blockers.add('REGISTRY_BYTE_LIMIT');
     }
     const binding={
       schema:1,mode,scope:input.discovery.scope,sourceSha256:input.snapshot.sha256,
@@ -169,9 +189,10 @@ export function projectPlan(project,stateDir,{mode,from,includeIntake,subproject
         rejected:input.rejectedResults??[],coverage:input.coverage}),
       registryBeforeSha256:sha(current.before),registryAfterSha256:after?sha(after):null,checkpointSha256:checkpoint.sha256,
       decisionsSha256:decisionsData?.sha256??null,
+      ...(sourceGuard&&{sourceGuard,registryJournalSha256}),
     };
     const planSha256=hash({binding,rows,blockers:[...blockers]});
-    const review=reviewApproval(read,approval,planSha256,Boolean(after));
+    const review=reviewApproval(read,approval,planSha256,Boolean(after),prepareApply);
     return {code:'PROJECT_PLAN_PREVIEW',binding,planSha256,review,coverage:input.coverage,rows,documents:input.documents,
       blockers:[...blockers],implementationOrder:ordered.map(task=>task.id),executed:false,
       registryPreview:{path:current.rel,additions:after?ordered.length:0,checkpointChanges:false,
@@ -179,7 +200,10 @@ export function projectPlan(project,stateDir,{mode,from,includeIntake,subproject
       ...(review.status==='APPROVED'&&privatePreview&&{batch:ordered})};
   } catch(error) {
     const known=['INVALID_PLAN_MODE','PRIVATE_STATE_REQUIRED','INVALID_PLAN_OPTIONS','INVALID_ROOTS','INVALID_SCOPE','RECOVERY_REQUIRED',
-      'REGISTRY_LIMIT','INVALID_CHECKPOINT','INVALID_DECISIONS','INVALID_APPROVAL','INVALID_MAPPING_INPUT','UNSAFE_REFERENCE'];
+      'REGISTRY_LIMIT','INVALID_CHECKPOINT','INVALID_DECISIONS','INVALID_APPROVAL','INVALID_MAPPING_INPUT','UNSAFE_REFERENCE',
+      'INVALID_APPROVAL_PURPOSE','INVALID_SOURCE_MANIFEST','NEW_SOURCE_HAS_GIT','SOURCE_MANIFEST_MISMATCH',
+      'SOURCE_GIT_ROOT_REQUIRED','SOURCE_GIT_DIRTY','SOURCE_GIT_UNAVAILABLE','SOURCE_GIT_INDEX_UNSUPPORTED',
+      'SOURCE_GIT_FILTERS_UNSUPPORTED','MULTIPLE_CHECKOUTS'];
     return {code:known.includes(error.message)?error.message:'PROJECT_PLAN_UNAVAILABLE'};
   }
 }
