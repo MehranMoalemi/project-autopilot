@@ -51,7 +51,7 @@ Usage: autopilot <command> [options]
   status           Read-only project summary
   task transition --id ID --to STATUS --evidence PRIVATE_JSON [--dry-run]
   task undo [--dry-run]  Conflict-aware task recovery
-  resume-plan      Read-only recovery and resume diagnosis [--task-id ID]
+  resume-plan      Read-only recovery diagnosis [--task-id ID] [--max-files N] [--max-bytes N] [--expect-resume-sha256 HEX]
   context-plan     Read-only task context preview [--task-id ID] [--max-files N] [--max-bytes N]
   registry add --from <private-json-file> [--dry-run]  Add tasks privately
   registry add --approved-plan --expect-plan-sha256 HEX [--dry-run]  Apply a reviewed project plan
@@ -81,7 +81,7 @@ const onboardingOptions=['mode','master-prompt'];
 const discoveryOptions=['subproject','max-paths','max-ms'];
 function parse(argv,positional) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions,...onboardingOptions]);
-  for(const key of [...discoveryOptions,'decisions','approval','source-manifest','expect-plan-sha256'])valueOpts.add(key);
+  for(const key of [...discoveryOptions,'decisions','approval','source-manifest','expect-plan-sha256','expect-resume-sha256'])valueOpts.add(key);
   const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap','use-intake','private-preview','prepare-apply','approved-plan']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
@@ -173,6 +173,7 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     throw error;
   }
   const {command,args,options:o}=parsed;
+  if(o['expect-resume-sha256']&&command!=='resume-plan')throw new Error('Expected resume digest requires resume-plan');
   const planOptions=['mode','from','use-intake','subproject','evidence','decisions','approval','source-manifest'];
   const planInput={mode:o.mode,from:o.from,includeIntake:!!o['use-intake'],subproject:o.subproject,evidence:o.evidence,
     decisions:o.decisions,approval:o.approval,sourceManifest:o['source-manifest']};
@@ -255,8 +256,10 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       if(args.length!==1||!['transition','undo'].includes(args[0]))throw new Error('Use task transition or task undo');
       print(taskTransition(root,{id:o.id,to:o.to,evidenceFile:o.evidence,dryRun:!!o['dry-run'],undo:args[0]==='undo'}),stringify);return;
     case 'resume-plan':{
-      const plan=resumePlan(roots,{taskId:o['task-id']});
+      const plan=resumePlan(roots,{taskId:o['task-id'],maxFiles:o['max-files'],maxBytes:o['max-bytes'],expectResumeSha256:o['expect-resume-sha256']});
       print(stringify?plan:[`Resume: ${plan.status} | Task: ${plan.task?.id??'none'} | Git: ${plan.git}`,
+        ...(plan.resumeSha256?[`Resume SHA-256: ${plan.resumeSha256}`]:[]),
+        `Closeout: ${plan.closeout.status} | ${plan.closeout.remote}`,
         ...plan.reasons.map(r=>`Reason: ${r}`),...plan.actions.map(a=>`Next: ${a}`),...(plan.warnings??[]).map(w=>`Warning: ${w}`)].join('\n'),stringify);return;
     }
     case 'context-plan':{

@@ -244,7 +244,23 @@ The preview reads authoritative selection JSON; referenced files and policies ar
 
 ### Recovery and resume diagnostics
 
-`autopilot resume-plan [--task-id ID] [--json]` is read-only. It prefers the checkpoint active task for continuation, otherwise uses the existing selector. Explicit IDs do not change selection state. Results distinguish SAFE_TO_RESUME (consistent inspected evidence), NEEDS_REVIEW, BLOCKED_RECOVERY and INSUFFICIENT_EVIDENCE. Context planning reuses the already-read authoritative state. No task is marked complete from commits, file changes or previous Agent text.
+`autopilot resume-plan [--task-id ID] [--max-files N] [--max-bytes N] [--expect-resume-sha256 HEX] [--json]` is read-only. It checks the checkpoint active task for continuation and otherwise uses the existing selector, including configured priority, scope and MVP rules. Results distinguish `SAFE_TO_RESUME`, `NO_ELIGIBLE_TASK`, `NEEDS_REVIEW`, `BLOCKED_RECOVERY` and `INSUFFICIENT_EVIDENCE`. Only `SAFE_TO_RESUME` sets `canContinue`.
+
+When you say **continue** in an Agent chat, the Agent should use the same source and private state roots throughout:
+
+1. Run `autopilot next --json` and `autopilot resume-plan --json`. Review pending recovery, context gaps, stale checkpoints or inconsistent bytes before development. Use the applicable existing undo or rollback preview for diagnosis. Preserve the current files and backups.
+2. Run `autopilot context-plan --task-id ID --json` and read the mandatory instructions from both roots. Choose the appropriate existing Agent profile with `autopilot prompt --agent codex` or `--agent claude`. Increase the context preview budgets explicitly when mandatory resources do not fit. Use the same budgets when rechecking a resume digest.
+3. Run `autopilot verification-plan` and `autopilot verification-run --task-id ID` for read-only previews. Verification execution still requires the existing `--execute --trust-checkout` gates. Selection, accepting a suggestion in chat and all previews leave lifecycle state unchanged.
+
+```sh
+autopilot resume-plan --project ./checkout --state-dir /local/private-state --max-bytes 262144 --json
+autopilot resume-plan --project ./checkout --state-dir /local/private-state --max-bytes 262144 \
+  --expect-resume-sha256 "$previous_digest" --json
+```
+
+The resume digest covers the selected task, included context, inspected recovery records and current Git revision. Included resource bytes are hashed locally without displaying their contents. A mismatch requires review. Private approval or evidence files are covered when included in the task's context references. Use the original project-plan/registry dry-run to revalidate batch approvals and gap analysis to revalidate test evidence. The resume digest itself grants no approval.
+
+Recovery validation checks backup hashes and current bytes using the latest journals. It follows recognized task and Registry archives when a later recorded operation may explain differing bytes. Backups and reads are bounded, with at most 128 directory entries inspected when following the journal chain, 512 reads, a 1 MiB per-file limit and an 8 MiB combined limit. External work during inspection, untracked files and arbitrary historical or custom recovery locations are outside that snapshot. Unsafe Git evidence or incomplete recovery requires review. Current DONE closeout requires a GitHub PR, passing CI evidence and human approval. Projects without GitHub or CI can use previews, but need those external records for the current closeout workflow. A detected GitHub remote does not establish CI availability.
 
 Checks cover the current lock/receipt, latest registry-add journal, current upgrade journal, latest managed update and default report staging/backup markers. Invalid or inaccessible recovery metadata blocks. No recursive history scan or lock removal occurs. Custom report destinations, unreferenced historical journals, untracked Git files and submodules are outside this bounded check. Git runs with optional locks and fsmonitor disabled, a timeout and output limit. A clean tracked working tree does not establish that all work is safe or complete. Review private evidence and planned policies before proceeding. No reset, cleanup, checkpoint repair or rollback is automatic.
 

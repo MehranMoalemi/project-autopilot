@@ -1,83 +1,148 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
 import {ensureSafe,sha} from './project.js';
-import {metadata} from './registry.js';
+import {readPrompt} from './intake.js';
+import {metadata,selectNext} from './registry.js';
 import {contextPlan,readContextState} from './context-plan.js';
+import {inspectResumeRecovery} from './resume-recovery.js';
+import {checkGitIndex,readOnlyGit} from './project-source-guard.js';
 
-// Diagnostics never authenticate stale locks or infer completed work from Git.
-export function resumePlan(roots,{taskId}={}) {
-  const reasons=[],actions=[],evidence=[],review=[];
-  const result={status:'INSUFFICIENT_EVIDENCE',task:null,git:'UNKNOWN',reasons,actions,evidence,context:null};
+const terminal=['DONE','VERIFIED','COMPLETED','CLOSED','RESOLVED'];
+const runnable=['NOT_STARTED','READY','IN_PROGRESS','TODO','OPEN'];
+const checkpointPath='.agent/state.json';
+const taskKeys=['active_task','activeTask','next_task','nextTask'];
+
+function boundedSnapshot() {
+  const files=new Map();
+  let count=0,used=0;
+  return {
+    files,
+    read(file) {
+      if(files.has(file))return files.get(file);
+      if(++count>512)throw new Error();
+      const info=fs.lstatSync(file,{throwIfNoEntry:false});
+      if(!info) {files.set(file,null);return null;}
+      if(!info.isFile()||info.nlink!==1||info.size>1024*1024||used+info.size>8*1024*1024)throw new Error();
+      const bytes=readPrompt(file,{singleLink:true,maxRead:info.size});
+      used+=bytes.length;
+      files.set(file,bytes);
+      return bytes;
+    },
+  };
+}
+
+function inspectGit(root) {
+  const git=readOnlyGit(root);
+  const refs=git(['remote','-v']);
+  const github=refs.split('\n').some(line=>{
+    const url=line.trim().split(/\s+/)[1]??'';
+    return /^(?:https?:\/\/(?:[^/\s]+@)?github\.com\/|ssh:\/\/(?:[^/\s]+@)?github\.com\/|git@github\.com:)/i.test(url);
+  });
+  const head=git(['rev-parse','--verify','HEAD']).trim();
+  checkGitIndex(git);
+  const dirty=Boolean(git(['status','--porcelain=v1','-z','--untracked-files=no','--ignore-submodules=all']));
+  if(git(['rev-parse','--verify','HEAD']).trim()!==head)throw new Error();
+  return {head,dirty,github};
+}
+
+// A resume snapshot is a read-only handoff, with no approval or lifecycle authority.
+export function resumePlan(roots,{taskId,maxFiles,maxBytes,expectResumeSha256}={}) {
+  const reasons=[],actions=[],evidence=[],review=[],recovery=[];
+  const result={status:'INSUFFICIENT_EVIDENCE',task:null,git:'UNKNOWN',reasons,actions,evidence,context:null,canContinue:false};
   const add=(list,reason,action)=>{if(list.length<12&&!list.includes(reason))list.push(reason);if(actions.length<12&&!actions.includes(action))actions.push(action);};
-  let snapshot;
-  try {snapshot=readContextState(roots);}catch{add(evidence,'Authoritative state unavailable or unsafe','Inspect Registry and checkpoint locally');return {...result,reasons:evidence};}
-  const {registry,state,policy}=snapshot;
-  if(!state||typeof state!=='object'||Array.isArray(state)){add(evidence,'Malformed checkpoint','Review checkpoint without overwriting it');}
-  const active=state?.active_task??state?.activeTask;
-  if(state?.active_task&&state?.activeTask&&state.active_task!==state.activeTask)add(review,'Conflicting active task fields','Reconcile checkpoint explicitly with task evidence');
-  const selected=taskId||active||undefined;
-  const plan=contextPlan(roots,{taskId:selected},snapshot);result.context={ready:plan.ready,total:plan.total,blockers:plan.blockers.slice(0,8),warnings:plan.warnings.slice(0,4)};result.task=plan.task;
-  if(!plan.ready)add(evidence,'Required context or selection evidence is incomplete','Resolve context-plan blockers before resuming');
-  const tasks=registry.records.filter(r=>r&&typeof r==='object').map(metadata),task=tasks.find(t=>t.id===plan.task?.id);
-  const next=state?.next_task??state?.nextTask;
-  if(state?.next_task&&state?.nextTask&&state.next_task!==state.nextTask)add(review,'Conflicting next task fields','Review checkpoint without rewriting it');
-  if(next&&!tasks.some(t=>t.id===next&&!['DONE','VERIFIED','COMPLETED','CLOSED','RESOLVED'].includes(t.status)))add(review,'Checkpoint next task is missing or already closed','Reconcile checkpoint explicitly with task evidence');
-  if(!plan.required.some(e=>e.classification==='checkpoint'))add(evidence,'No checkpoint evidence exists','Confirm continuation state before implementation');
-  if(active&&!tasks.some(t=>t.id===active))add(review,'Checkpoint references a missing task','Review stale checkpoint; do not create an inferred task');
-  if(active&&taskId&&active!==taskId)add(review,'Explicit task differs from checkpoint active task','Confirm intended work before switching tasks');
-  if(task) {
-    if(['DONE','VERIFIED','COMPLETED','CLOSED','RESOLVED','CANCELLED','DEFERRED','DUPLICATE','BLOCKED'].includes(task.status))add(review,'Selected task is closed or blocked','Review task status; do not infer completion or reopen automatically');
-    if(!['NOT_STARTED','READY','IN_PROGRESS','TODO','OPEN'].includes(task.status))add(review,'Task status does not establish resumability','Confirm the project status contract');
-    if(task.dependencies.some(d=>!['DONE','VERIFIED','COMPLETED','CLOSED','RESOLVED'].includes(tasks.find(t=>t.id===(typeof d==='string'?d:d?.id))?.status)))add(review,'Task prerequisites are not completed','Resolve dependency blockers before implementation');
-    if(policy?.mode&&policy.mode!=='legacy'&&(!['priority','mvp-first'].includes(policy.mode)||(policy.milestone&&task.milestone!==policy.milestone)||(policy.allowedIds&&(!Array.isArray(policy.allowedIds)||!policy.allowedIds.includes(task.id)))||(policy.mode==='mvp-first'&&task.mvp==='POST_MVP')))add(review,'Task needs project selection policy review','Use the authoritative project selector before resuming');
-  }
-  function read(rel) {
-    const file=ensureSafe(roots.stateRoot,rel);
-    try {const stat=fs.lstatSync(file);if(!stat.isFile()||stat.size>1024*1024)throw new Error();}
-    catch(e){if(e.code==='ENOENT')return null;throw e;}
-    const record=JSON.parse(fs.readFileSync(file,'utf8'));
-    if(!record||typeof record!=='object'||Array.isArray(record))throw new Error();
-    return record;
-  }
-  const recovery=[];
+  const {files,read}=boundedSnapshot();
+  const stateRead=relative=>read(ensureSafe(roots.stateRoot,relative));
+  let noEligible=false,snapshot,plan,head;
   try {
-    for(const rel of ['.autopilot/.update.lock','.autopilot/.update.lock.handoff']) {
-      const file=ensureSafe(roots.stateRoot,rel);try{fs.lstatSync(file);add(recovery,'An operation lock or handoff receipt exists','Inspect lock ownership and recovery evidence; never remove a stale lock automatically');}catch(e){if(e.code!=='ENOENT')throw e;}
+    const registries=['docs/FEATURE_REGISTRY.json','docs/features/FEATURE_REGISTRY.json'].filter(relative=>stateRead(relative));
+    if(registries.length!==1)throw new Error();
+    snapshot=readContextState(roots,file=>{
+      const bytes=read(file);
+      if(bytes===null)throw Object.assign(new Error(),{code:'ENOENT'});
+      return bytes;
+    });
+    if(['missing','unrecognized'].includes(snapshot.registry.shape)||snapshot.registry.records.length>512) {
+      snapshot=null;
+      throw new Error();
     }
-    const taskOperation=read('.autopilot/backups/task-transition.json');
-    if(taskOperation&&(!['complete','undone'].includes(taskOperation.status)||taskOperation.schema!==1||taskOperation.root!==roots.stateRoot))add(recovery,'Pending or invalid task transition','Inspect task undo --dry-run; preserve Registry and checkpoint');
-    const registration=read('.autopilot/backups/registry-add.json');
-    if(registration) {
-      if(registration.schema!==1||!/^docs\/(?:features\/)?FEATURE_REGISTRY\.json$/.test(registration.path??'')||!/^([a-f0-9]{64})$/.test(registration.afterHash??'')||registration.root!==roots.stateRoot||!['pending','complete','undone'].includes(registration.status)||typeof registration.before!=='string'||sha(Buffer.from(registration.before,'base64'))!==registration.beforeHash)throw new Error();
-      if(registration.status==='pending')add(recovery,'Pending Registry addition','Inspect registry undo --dry-run before any approved recovery');
+  } catch {add(evidence,'Authoritative state unavailable or unsafe','Inspect Registry and checkpoint locally');}
+  if(snapshot) {
+    const {registry,state,policy}=snapshot;
+    const rawCheckpoint=stateRead(checkpointPath);
+    let checkpoint;
+    try {checkpoint=rawCheckpoint?JSON.parse(rawCheckpoint):null;} catch {checkpoint=null;}
+    if(!checkpoint||typeof checkpoint!=='object'||Array.isArray(checkpoint)||
+       taskKeys.some(key=>checkpoint[key]!=null&&(typeof checkpoint[key]!=='string'||!checkpoint[key].trim()))) {
+      add(evidence,'Checkpoint is missing, malformed or unsafe','Review checkpoint without overwriting it');
     }
-    const upgrade=read('.autopilot/upgrade/current.json');
-    if(upgrade&&(upgrade.schemaVersion!==1||!['prepared','installing','previewing-migration','migrating','checking-doctor','complete','failed'].includes(upgrade.phase)||sha(Buffer.from(upgrade.manifestBefore??'','base64'))!==upgrade.manifestBeforeHash||sha(Buffer.from(upgrade.lockBefore??'','base64'))!==upgrade.lockBeforeHash))throw new Error();
-    if(upgrade&&upgrade.phase!=='complete')add(recovery,'Incomplete or failed npm upgrade','Inspect upgrade recovery; npm dependency rollback is separate from managed-file rollback');
-    const install=read('.autopilot/install.json');
-    if(install&&install.schemaVersion!==1)throw new Error();
-    if(install?.lastOperation) {
-      if(typeof install.lastOperation!=='string'||!/^\.autopilot\/backups\/[^/]+\/operation\.json$/.test(install.lastOperation))throw new Error();
-      const operation=read(install.lastOperation);
-      if(!operation||!Array.isArray(operation.changed)||operation.changed.length>128)throw new Error();
-      for(const entry of operation.changed) {
-        if(typeof entry.path!=='string'||entry.path.split(/[\\/]/).includes('..')||path.isAbsolute(entry.path)||entry.path.includes(':'))throw new Error();
-        const file=ensureSafe(roots.stateRoot,entry.path);
-        if(fs.existsSync(file)&&(!fs.statSync(file).isFile()||fs.statSync(file).size>1024*1024))throw new Error();
-        if(!operation.rolledBackAt&&entry.path!=='AGENTS.md'&&(!fs.existsSync(file)||sha(fs.readFileSync(file))!==entry.afterHash))add(review,'Managed files differ from recorded update','Run doctor and inspect rollback --dry-run; preserve user changes');
-      }
+    const active=state?.active_task??state?.activeTask, next=state?.next_task??state?.nextTask;
+    if((state?.active_task&&state?.activeTask&&state.active_task!==state.activeTask)||
+       (state?.next_task&&state?.nextTask&&state.next_task!==state.nextTask)) {
+      add(review,'Conflicting checkpoint task fields','Reconcile checkpoint explicitly with task evidence');
     }
-    for(const rel of ['docs/visual-report.stage','docs/visual-report.backup']) {
-      try{fs.lstatSync(ensureSafe(roots.stateRoot,rel));add(recovery,'Interrupted default report replacement','Validate report ownership and backups before manual recovery');}catch(e){if(e.code!=='ENOENT')throw e;}
+    const tasks=registry.records.filter(r=>r&&typeof r==='object').map(metadata);
+    const byId=new Map(tasks.map(item=>[item.id,item]));
+    const eligible=item=>item&&runnable.includes(item.status)&&item.dependencies.every(dep=>terminal.includes(byId.get(typeof dep==='string'?dep:dep?.id)?.status));
+    if(active&&!eligible(byId.get(active))) add(review,'Checkpoint active task is missing, closed or blocked','Review the checkpoint and task dependencies');
+    if(next&&!eligible(byId.get(next))) add(review,'Checkpoint next task is missing, closed or blocked','Review the checkpoint and task dependencies');
+    if(active&&taskId&&active!==taskId)add(review,'Explicit task differs from checkpoint active task','Confirm intended work before switching tasks');
+    const selected=taskId||(typeof active==='string'?active:undefined);
+    plan=contextPlan(roots,{taskId:selected,maxFiles,maxBytes},snapshot);
+    result.context={ready:plan.ready,total:plan.total,limits:plan.limits,additionalCapacity:plan.additionalCapacity,
+      blockers:plan.blockers.slice(0,8),warnings:plan.warnings.slice(0,4)};
+    result.task=plan.task;
+    noEligible=!selected&&plan.blockers.length===1&&plan.blockers[0]==='No eligible task; inspect project selection constraints';
+    if(!plan.ready&&!noEligible)add(evidence,'Required context or selection evidence is incomplete','Resolve context-plan blockers before resuming');
+    if(plan.task&&!eligible(byId.get(plan.task.id))) add(review,'Selected task is closed, blocked or has unfinished dependencies','Review task status and prerequisites');
+    if((selected||noEligible)&&policy?.mode&&policy.mode!=='legacy') {
+      try {
+        const selection=selectNext(roots.stateRoot,registry,{state,policy});
+        if((selected&&selection.task?.id!==selected)||(noEligible&&selection.problem!=='No eligible work in the configured scope')) {
+          add(review,'Task needs project selection policy review','Use next to inspect the configured selector');
+        }
+      } catch {add(evidence,'Invalid project task-selection metadata','Inspect the configured selector');}
     }
-  }catch{add(recovery,'Recovery metadata is malformed, unsafe or unavailable','Inspect private recovery records manually; do not repair automatically');}
-  const git=spawnSync('git',['--no-optional-locks','-c','core.fsmonitor=false','-C',roots.sourceRoot,'status','--porcelain','--untracked-files=no','--ignore-submodules=all'],{encoding:'utf8',timeout:3000,maxBuffer:65536,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}});
-  if(git.error||git.status!==0)add(evidence,'Git metadata unavailable','Inspect source checkout manually');
-  else {result.git=git.stdout.trim()?'DIRTY_TRACKED':'CLEAN_TRACKED';if(git.stdout.trim())add(review,'Tracked source changes exist','Review uncommitted changes; never reset or clean automatically');}
-  result.status=recovery.length?'BLOCKED_RECOVERY':evidence.length?'INSUFFICIENT_EVIDENCE':review.length?'NEEDS_REVIEW':'SAFE_TO_RESUME';
+    if(plan.ready) {
+      try {
+        for(const entry of [...plan.required,...plan.optional]) {
+          if(!entry.included)continue;
+          const split=entry.resource.indexOf(':');
+          const root=entry.resource.slice(0,split)==='state'?roots.stateRoot:roots.sourceRoot;
+          const content=read(ensureSafe(root,entry.resource.slice(split+1)));
+          if(!content||content.length!==entry.bytes)throw new Error();
+        }
+      } catch {add(evidence,'Planned context changed or exceeded snapshot limits','Regenerate and review the context plan');}
+    }
+  }
+  try {
+    inspectResumeRecovery(roots.stateRoot,stateRead,{
+      block:(reason,action)=>add(recovery,reason,action),review:(reason,action)=>add(review,reason,action),
+    });
+  } catch {add(recovery,'Recovery metadata or backup is malformed, unsafe or unavailable','Inspect private recovery records manually');}
+  result.closeout={status:'GITHUB_CI_EVIDENCE_REQUIRED',remote:'UNKNOWN'};
+  try {
+    const git=inspectGit(roots.sourceRoot);
+    head=git.head;
+    result.git=git.dirty?'DIRTY_TRACKED':'CLEAN_TRACKED';
+    result.closeout.remote=git.github?'GITHUB_REMOTE_OBSERVED':'NO_GITHUB_REMOTE_OBSERVED';
+    if(git.dirty)add(review,'Tracked source changes exist','Review uncommitted changes; preserve local files');
+  } catch {add(evidence,'Git metadata unavailable or unsafe','Inspect source checkout manually');}
+  if(snapshot&&head) {
+    result.resumeSha256=sha(JSON.stringify([roots.sourceRoot,roots.stateRoot,head,result.git,result.task?.id??null,plan.limits,
+      [...files].map(([file,bytes])=>[file,bytes===null?null:sha(bytes)]).sort(([a],[b])=>a<b?-1:a>b?1:0)]));
+  }
+  if(expectResumeSha256!==undefined&&(!/^[a-f0-9]{64}$/.test(expectResumeSha256)||expectResumeSha256!==result.resumeSha256)) {
+    add(review,'Continuation snapshot is stale or unavailable','Regenerate resume-plan and review the changed evidence');
+  }
+  result.status=recovery.length?'BLOCKED_RECOVERY':evidence.length?'INSUFFICIENT_EVIDENCE':review.length?'NEEDS_REVIEW'
+    :noEligible?'NO_ELIGIBLE_TASK':'SAFE_TO_RESUME';
+  result.canContinue=result.status==='SAFE_TO_RESUME';
   reasons.push(...recovery,...evidence,...review);
-  if(!reasons.length){reasons.push('Task and inspected evidence are consistent');actions.push('Read planned policies and context, then resume the selected task');}
-  result.warnings=['Tracked Git state only; untracked files, arbitrary historical journals and custom report destinations were not scanned.','No proof of task completion is inferred; evidence is a point-in-time diagnostic.'];
+  if(result.canContinue) {
+    reasons.push('Task and inspected evidence are consistent');
+    actions.push('Read mandatory instructions from both roots and review the verification preview');
+  } else if(result.status==='NO_ELIGIBLE_TASK') reasons.push('No eligible task in the existing selector');
+  result.warnings=['Tracked Git state only; untracked files, submodules and custom report destinations were not scanned.',
+    'Continuation uses a bounded point-in-time snapshot. Current DONE closeout requires a GitHub PR, passing CI evidence and human approval; local previews cannot supply them.'];
   return result;
 }

@@ -11,6 +11,7 @@ import {projectPlan} from '../src/project-plan.js';
 import {applyProjectPlan} from '../src/project-apply.js';
 import {registryAdd} from '../src/registry-add.js';
 import {acquireOperationLock} from '../src/operation-lock.js';
+import {resumePlan} from '../src/resume-plan.js';
 
 const cli=fileURLToPath(new URL('../bin/autopilot.js',import.meta.url));
 const spec='- [REQ-1] Save orders\n';
@@ -131,6 +132,9 @@ test('adopt applies in a clean single checkout and rejects untracked files and s
   clean.git('config','filter.fixture.clean','not-a-real-program');
   assert.equal(clean.perform().status,'added');
   assert.equal(clean.git('status','--porcelain').toString(),'');
+  const continuation=resumePlan({sourceRoot:clean.project,stateRoot:clean.state});
+  assert.equal(continuation.status,'SAFE_TO_RESUME');
+  assert.equal(continuation.task.id,clean.candidate.suggestedId);
   const multiple=fixture(t,'adopt');
   const extraTree=path.join(path.dirname(multiple.project),'linked');
   multiple.git('worktree','add','--detach',extraTree,'HEAD');
