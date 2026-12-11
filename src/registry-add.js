@@ -39,8 +39,8 @@ function registryPath(root) {
   if(found.length!==1)throw new Error('Expected one existing registry');
   return found[0];
 }
-export function registry(root) {
-  const rel=registryPath(root),file=ensureSafe(root,rel),before=fs.readFileSync(file);
+export function registry(root,readFile=fs.readFileSync) {
+  const rel=registryPath(root),file=ensureSafe(root,rel),before=readFile(file);
   let raw;
   try {raw=JSON.parse(before.toString('utf8'));}
   catch {throw new Error('Invalid private registry JSON');}
@@ -83,6 +83,11 @@ function expectedDigest(value, option) {
   return value.toLowerCase();
 }
 
+export function previewRegistryAddition(current,additions) {
+  validate(current.r.records,additions);
+  return Buffer.from(JSON.stringify(current.r.write([...current.r.records,...additions]),null,2)+'\n');
+}
+
 function checkBaseline(root, registryBytes, registryDigest, checkpointDigest) {
   if(registryDigest!==undefined&&sha(registryBytes)!==registryDigest)throw new Error('Stale Registry baseline: Registry SHA-256 mismatch');
   if(checkpointDigest===undefined)return;
@@ -118,8 +123,7 @@ export function registryAdd(root, {from,dryRun=false,undo=false,expectRegistrySh
   } else {
     if(!from||from.split(/[\\/]/).includes('..'))throw new Error('Provide safe --from private JSON file');
     const additions=readJSON(safeAbsolute(from));
-    validate(current.r.records,additions);
-    after=Buffer.from(JSON.stringify(current.r.write([...current.r.records,...additions]),null,2)+'\n');
+    after=previewRegistryAddition(current,additions);
     if(dryRun) {
       checkBaseline(root,current.before,registryDigest,checkpointDigest);
       return {status:'preview',additions:additions.length,files:[current.rel,journalRel],executed:false};

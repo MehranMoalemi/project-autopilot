@@ -16,6 +16,8 @@ Use `autopilot map-requirements` to review versioned specification clauses and t
 
 Use `autopilot gap-analysis` to review which mapped requirements have attributable verification evidence. See [Evidence-based gap analysis](docs/COMPATIBILITY.md#evidence-based-gap-analysis).
 
+Use `autopilot project-plan` to preview an owner-reviewed Registry batch. See [Human-reviewed project plan](docs/COMPATIBILITY.md#human-reviewed-project-plan).
+
 ## Quick start
 
 ```bash

@@ -25,6 +25,7 @@ import {intake} from '../src/intake.js';
 import {discover,discoveryLimits} from '../src/discovery.js';
 import {mapRequirements} from '../src/requirement-map.js';
 import {analyzeGaps} from '../src/gap-analysis.js';
+import {projectPlan} from '../src/project-plan.js';
 
 const HELP=`Project Autopilot CLI v${PACKAGE.version}
 
@@ -36,6 +37,7 @@ Usage: autopilot <command> [options]
   discover         Read-only project inventory [--subproject REL] [--max-paths N] [--max-files N] [--max-bytes N] [--max-ms N]
   map-requirements Read-only requirements mapping [--from [state:]FILE.json] [--use-intake] [--subproject REL]
   gap-analysis     Read-only evidence classification [--from [state:]FILE.json] [--use-intake] [--subproject REL] [--evidence PRIVATE_JSON]
+  project-plan     Read-only private registration planning --mode new|adopt [--decisions FILE] [--approval FILE] [--private-preview]
 
   init             Initialize a fresh project (refuse overwrite of legacy docs)
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
@@ -77,8 +79,8 @@ const onboardingOptions=['mode','master-prompt'];
 const discoveryOptions=['subproject','max-paths','max-ms'];
 function parse(argv,positional) {
   const options={};const valueOpts=new Set(['project','state-dir','task-id','milestone','refactor-evidence','version','channel','event','risk','boundary','minimum-risk','config-value','output','from','max-files','max-bytes','id','to','evidence','agent',...registryBaselineOptions,...onboardingOptions]);
-  for(const key of discoveryOptions)valueOpts.add(key);
-  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap','use-intake']);
+  for(const key of [...discoveryOptions,'decisions','approval'])valueOpts.add(key);
+  const flagOpts=new Set(['json','dry-run','migrate-priorities','apply','gsap-cdn','open','help','execute','trust-checkout','measure','bootstrap','use-intake','private-preview']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i];
     if(!arg.startsWith('--')){positional.push(arg);continue;}
@@ -91,6 +93,7 @@ function parse(argv,positional) {
     if(Object.hasOwn(options,key)&&argv.includes('discover'))throw new Error('Duplicate discovery option');
     if(Object.hasOwn(options,key)&&argv.includes('map-requirements'))throw new Error('Duplicate mapping option');
     if(Object.hasOwn(options,key)&&argv.includes('gap-analysis'))throw new Error('Duplicate gap analysis option');
+    if(Object.hasOwn(options,key)&&argv.includes('project-plan'))throw new Error('Duplicate project plan option');
     if(valueOpts.has(key)){if(!argv[i+1]||argv[i+1].startsWith('--'))throw new Error(`Missing value for --${key}`);options[key]=argv[++i];}
     else if(flagOpts.has(key))options[key]=true;
     else throw new Error(`Unknown option ${arg}`);
@@ -149,6 +152,10 @@ function printGaps(result,json) {
     ...((result.findings??[]).map(item=>`${item.requirement} ${item.status}: ${item.reason}`)),
   ].filter(Boolean).join('\n'),json);
 }
+function printPlan(result) {
+  if(result.code!=='PROJECT_PLAN_PREVIEW')process.exitCode=2;
+  print(result,true);
+}
 export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   const positional=[];
   let parsed;
@@ -159,9 +166,19 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
     if(positional[0]==='discover')return printDiscovery({code:'INVALID_OPTION'},argv.includes('--json'));
     if(positional[0]==='map-requirements')return printMapping({code:'INVALID_OPTION'},argv.includes('--json'));
     if(positional[0]==='gap-analysis')return printGaps({code:'INVALID_OPTION'},argv.includes('--json'));
+    if(positional[0]==='project-plan')return printPlan({code:'INVALID_OPTION'});
     throw error;
   }
   const {command,args,options:o}=parsed;
+  if(command==='project-plan') {
+    const allowed=['project','state-dir','json','mode','from','use-intake','subproject','evidence','decisions','approval','private-preview'];
+    if(Object.keys(o).some(key=>!allowed.includes(key)))return printPlan({code:'INVALID_OPTION'});
+    if(o.project?.split(/[\\/]/).includes('..'))return printPlan({code:'INVALID_ROOTS'});
+    return printPlan(projectPlan(path.resolve(cwd,o.project||'.'),o['state-dir'],{mode:o.mode,from:o.from,
+      includeIntake:!!o['use-intake'],subproject:o.subproject,evidence:o.evidence,decisions:o.decisions,
+      approval:o.approval,privatePreview:!!o['private-preview']}));
+  }
+  if(['decisions','approval','private-preview'].some(key=>Object.hasOwn(o,key)))throw new Error('Plan options require project-plan');
   if(command==='map-requirements'||command==='gap-analysis') {
     const gap=command==='gap-analysis';
     const output=gap?printGaps:printMapping;
