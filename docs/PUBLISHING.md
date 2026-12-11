@@ -1,6 +1,6 @@
 # Publishing to public npm — release checklist
 
-`project-autopilot-docs-cli@3.0.0-beta.3` is published on npm with the `beta` dist-tag. The matching Git tag and GitHub Pre-release are `v3.0.0-beta.3`.
+Check the published beta with `npm view project-autopilot-docs-cli dist-tags`. Use the matching version section in [CHANGELOG.md](../CHANGELOG.md) as the reviewed GitHub prerelease notes.
 
 1. Keep package metadata, repository links and installation commands accurate for each release. Do not commit proprietary Master Prompts, API keys, generated project reports, private documentation or user-specific backups.
 2. Run `npm run verify`. It runs the suite, static checks and Privacy Gate before inspecting the npm file list with `npm pack --ignore-scripts --dry-run`. This flag is scoped to local inspection. Use normal lifecycle scripts for official packing and publication so prepack runs its mandatory checks. Run local-install integration tests (new and legacy repo fixtures) from the exact `.tgz` and check `npx --no-install autopilot --help` (or `autopilot help`).
