@@ -34,19 +34,19 @@ function newSource(root,manifest) {
   return {kind:'NEW_SOURCE_MANIFEST',sha256:sha(JSON.stringify(files.sort().map(name=>[name,expected.get(name)])))};
 }
 
-function adoptSource(root) {
+export function readOnlyGit(root) {
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
   env.GIT_OPTIONAL_LOCKS='0';
   env.GIT_TERMINAL_PROMPT='0';
-  function git(args,input) {
+  return function git(args,input) {
     const result=spawnSync('git',['--no-optional-locks','-c','core.fsmonitor=false','-c','core.untrackedCache=false','-C',root,...args],
       {env,input,encoding:'utf8',timeout:3000,maxBuffer:1024*1024});
     if(result.error||result.status!==0) fail('SOURCE_GIT_UNAVAILABLE');
     return result.stdout;
-  }
-  const top=git(['rev-parse','--show-toplevel']).trim();
-  if(fs.realpathSync.native(top)!==fs.realpathSync.native(root)) fail('SOURCE_GIT_ROOT_REQUIRED');
-  if(git(['worktree','list','--porcelain']).split('\n').filter(line=>line.startsWith('worktree ')).length!==1) fail('MULTIPLE_CHECKOUTS');
+  };
+}
+
+export function checkGitIndex(git) {
   const staged=git(['ls-files','-v','--stage','-z']).split('\0').filter(Boolean);
   if(staged.some(entry=>!entry.startsWith('H ')||/^H 160000 /.test(entry)||!entry.includes('\t'))) fail('SOURCE_GIT_INDEX_UNSUPPORTED');
   const files=staged.map(entry=>entry.slice(entry.indexOf('\t')+1));
@@ -57,6 +57,14 @@ function adoptSource(root) {
       fail('SOURCE_GIT_FILTERS_UNSUPPORTED');
     }
   }
+}
+
+function adoptSource(root) {
+  const git=readOnlyGit(root);
+  const top=git(['rev-parse','--show-toplevel']).trim();
+  if(fs.realpathSync.native(top)!==fs.realpathSync.native(root)) fail('SOURCE_GIT_ROOT_REQUIRED');
+  if(git(['worktree','list','--porcelain']).split('\n').filter(line=>line.startsWith('worktree ')).length!==1) fail('MULTIPLE_CHECKOUTS');
+  checkGitIndex(git);
   const head=git(['rev-parse','--verify','HEAD']).trim();
   if(git(['status','--porcelain=v1','-z','--untracked-files=all','--ignore-submodules=none'])) fail('SOURCE_GIT_DIRTY');
   if(git(['rev-parse','--verify','HEAD']).trim()!==head) fail('SOURCE_GIT_DIRTY');
