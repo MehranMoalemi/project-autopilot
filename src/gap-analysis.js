@@ -81,7 +81,7 @@ export function analyzeGaps(project,stateDir,{evidence,...options}={}) {
       mapping.rejectedLinks.length>0||rejected.some(entry=>entry.requirement===item.id||!entry.requirement));
     return {requirement:item.id,featureId:item.featureId,origin:item.origin,status,reason,
       ownerReview:'REQUIRED',...(item.source&&{source:item.source}),evidence:item.evidence,
-      flags:item.flags,related:item.related??[],results};
+      flags:item.flags,related:item.related??[],dependencyCandidates:item.dependencyCandidates,results};
   });
   return {schema:1,code:'GAP_ANALYSIS_PREVIEW',ownerReview:'REQUIRED',scope:mapping.discovery.scope,
     snapshot:mapping.snapshot,reviewEvidence:info,documents:mapping.documents,discovery:mapping.discovery,

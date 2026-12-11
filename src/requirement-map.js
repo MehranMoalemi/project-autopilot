@@ -129,7 +129,7 @@ function registryRefs(roots,read,documents) {
   } catch { return {status:'UNAVAILABLE',references:[]}; }
 }
 
-export function mapRequirements(project,stateDir,{from,includeIntake=false,subproject,fingerprint=false}={}) {
+export function mapRequirements(project,stateDir,{from,includeIntake=false,subproject,fingerprint=false,intakeOnly=false}={}) {
   try {
     if ([project,stateDir].some(value=>value&&(/^[\\/]{2}/.test(value)||value.split(/[\\/]/).includes('..')))) reject('INVALID_ROOTS');
     const roots=resolveRoots(project,stateDir,{metadataOnly:true});
@@ -151,7 +151,8 @@ export function mapRequirements(project,stateDir,{from,includeIntake=false,subpr
     if (!object(config) || Object.keys(config).some(key=>!['specifications','links','dependencies'].includes(key))) reject('INVALID_MAPPING_INPUT');
     const {specifications=[],links=[],dependencies=[]}=config;
     if (![specifications,links,dependencies].every(Array.isArray)||specifications.length>8||links.length>128||dependencies.length>128) reject('INVALID_MAPPING_INPUT');
-    const inventory=discover(project,stateDir,{subproject});
+    const inventory=intakeOnly?{code:'DISCOVERED',scope:'.',coverage:'NOT_APPLICABLE',inventory:[],excluded:{},gaps:[]}
+      :discover(project,stateDir,{subproject});
     if (inventory.code!=='DISCOVERED') reject(inventory.code);
     const codeFiles=new Map(inventory.inventory.filter(item=>item.bytes>0&&['source','test'].includes(item.kind))
       .map(item=>[subproject?`${subproject}/${item.path}`:item.path,item]));

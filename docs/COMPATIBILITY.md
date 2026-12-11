@@ -147,6 +147,25 @@ JSON schema 1 includes the observed scope, fingerprint, document and discovery g
 
 The fingerprint includes the descriptor, clause versions and links, inventory metadata, and bounded content hashes for observed source, test, configuration and manifest files. Changes to those inputs invalidate older records. Discovery and mapping budgets still apply. The private results file is limited to 256 KiB and 128 results. Unpinned code/configuration or a partial discovery makes the snapshot incomplete. The fingerprint covers the inspected scope; excluded inputs, external dependencies and the runtime environment may also affect behavior and still require review. Relative paths may be sensitive. Output omits raw source and evidence prose, executes no repository scripts, and writes no reports, Registry, checkpoint or lifecycle records.
 
+### Human-reviewed project plan
+
+```sh
+autopilot project-plan --project ./checkout --state-dir /local/private-state --mode new
+autopilot project-plan --project ./checkout --state-dir /local/private-state --mode adopt --from state:mapping.json
+autopilot project-plan --project ./checkout --state-dir /local/private-state --mode adopt --from state:mapping.json \
+  --decisions decisions.json --approval approval.json --private-preview
+```
+
+`new` reads and checks the archived Master Prompt and its receipt without brownfield discovery. `adopt` uses the mapping and gap-analysis workflow and can take `--subproject`, `--evidence` or optional `--use-intake`. Both modes require a separate private state root, an existing Registry and a valid checkpoint. The command emits JSON, reads only, and performs zero registration, lifecycle changes or execution.
+
+Review each returned `candidate` and keep decisions in a private JSON file relative to stateRoot. Use schema 1 and a `decisions` array. An accepted entry contains `candidate`, `action: "ACCEPT"`, `title`, `priority`, `mvp` and a nonempty `acceptanceCriteria` array. Choose a priority `P0`–`P3` and independently choose `REQUIRED`, `OPTIONAL` or `POST_MVP`. ACCEPT retains the suggested ID and dependency candidates. MODIFY supplies the same fields with `action: "MODIFY"`, a new or retained `id` and an explicit `dependencies` array of Registry or proposed task IDs. REJECT and DEFER contain just `candidate` and `action`. Omitting a candidate leaves it undecided. The preview orders eligible proposals by dependencies, then priority and ID, and reports collisions, unresolved dependencies and existing prerequisites that still block implementation.
+
+Inspect the resolved actions and relevant evidence before approving. `--private-preview` includes the exact before/after Registry byte images as base64 for local diffing. These bytes contain the whole private Registry; keep the output private. The default view shows hashes and counts and omits task titles, acceptance text, approval identity and Registry bytes. Relative references remain visible. The checkpoint hash is bound to the preview, with no proposed change.
+
+To record approval or rejection, keep a separate private JSON file containing `schema: 1`, `decision: "APPROVE"` or `"REJECT"`, `planSha256` from the reviewed preview and `by` identifying the actual reviewer. Retain private versions of the decision and approval files for audit. The CLI validates the supplied record, with no authentication of the person who authored it. Changes to an effective input, decisions, evidence, roots or Registry/checkpoint invalidate the digest. Revise the decision file, regenerate the preview and record a new decision as needed. Only an eligible, matching approval exposes a `batch` in explicit private output. Any application requires a separate workflow.
+
+The plan is a bounded diagnostic over F-011/F-013/F-014 evidence. It preserves conflict references, treats unobserved behavior as unknown and does not assume missing evidence means absent functionality. Supply an inspectable scope and current evidence. File reads and record counts are capped, including 128 decision entries and 512 existing Registry records. Hashes describe the inspected snapshot; concurrent external filesystem changes and evidence authenticity require human review.
+
 ### Master Prompt intake
 
 Use the state directory already initialized or adopted with Autopilot. Intake requires an explicit private split root outside the project and its Git worktrees.
