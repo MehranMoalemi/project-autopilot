@@ -1,6 +1,6 @@
 # Project Autopilot CLI
 
-**Current beta:** `3.0.0-beta.3`, published on npm under the `beta` dist-tag and as a GitHub Pre-release.
+**Source version:** `3.0.0-beta.4`. Use `npm view project-autopilot-docs-cli dist-tags` to check the published beta.
 
 A small, dependency-free public npm CLI that brings the Project Autopilot documentation and lean agent-development workflow to new and existing repositories. The CLI stays in `node_modules`; **canonical project documents remain in the project**.
 
@@ -43,7 +43,7 @@ npx --no-install autopilot doctor
 npx --no-install autopilot prompt   # copy/paste the first prompt + full project idea
 ```
 
-The `latest` dist-tag points to an earlier preview; use `@beta` or the exact `3.0.0-beta.3` version for this release.
+Use `@beta` to install the published prerelease. To pin `3.0.0-beta.4`, first confirm that it is available on npm.
 
 For supported direct npm installations, preview and run a guarded upgrade:
 
@@ -54,10 +54,10 @@ autopilot upgrade
 
 For a Git checkout, add `--state-dir <external-private-path>` to both commands. The installed version determines the default stable or beta channel. Use `--version <exact-version>` for an intentional channel or major change. See [guarded upgrade and recovery](docs/UPGRADE.md). npm installation and managed-file migration are separate operations; there is no atomic rollback.
 
-### Running from a local beta.3 tarball
+### Running from a local beta.4 tarball
 
 ```bash
-npm install --save-dev ./project-autopilot-docs-cli-3.0.0-beta.3.tgz
+npm install --save-dev ./project-autopilot-docs-cli-3.0.0-beta.4.tgz
 npx --no-install autopilot init   # fresh repo
 # or: npx --no-install autopilot update --dry-run && npx --no-install autopilot update
 ```

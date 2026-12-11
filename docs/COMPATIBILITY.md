@@ -2,7 +2,7 @@
 
 ## Supported engines
 
-Node >=20; npm >=9 is recommended; CLI has no third-party runtime dependencies. CI for `3.0.0-beta.3` passed on Ubuntu and Windows with Node.js 20, 22 and 24. macOS is a targeted platform, but is not in the current CI matrix; local macOS verification is recorded separately from CI coverage.
+Node >=20; npm >=9 is recommended; CLI has no third-party runtime dependencies. The release CI matrix covers Ubuntu and Windows with Node.js 20, 22 and 24. See the release PR for results on its exact commit. macOS is a targeted platform, but is not in the current CI matrix; local macOS verification is recorded separately from CI coverage.
 
 `report --open` uses macOS `open`, Windows `rundll32.exe` with the file protocol handler, or Linux `xdg-open`, with argument-based invocation and no shell. Linux requires a graphical display and the `xdg-open` utility. A successful launcher exit means the OS accepted the request; it does not prove the browser displayed the page. A failed launch leaves the generated report intact and prints its entry for manual opening.
 
