@@ -117,3 +117,95 @@ test('backup cleanup failure preserves both valid reports and blocks retry',t=>{
   assert.ok(fs.existsSync(path.join(out,'index.html')));
   assert.throws(()=>report(f.state),/previous report/);
 });
+
+test('report only publishes documented inputs, including legacy reports and ADRs',t=>{
+  const {state,source,run}=fixture(t);
+  const inputs={
+    'docs/project-plans/REPORT_007.json':'SYNTHETIC_PLAN_MARKER',
+    'docs/project-plans/decisions/ADR-001.md':'SYNTHETIC_REVIEW_MARKER',
+    'docs/intake/PROJECT_SPECIFICATION.md':'SYNTHETIC_INTAKE_MARKER',
+    'docs/evidence/REPORT_001.md':'SYNTHETIC_EVIDENCE_MARKER',
+    'docs/progress/PROMPT_REPORTS/backups/REPORT_009.md':'SYNTHETIC_BACKUP_MARKER',
+    '.agent/state.json':'{"phase":"SYNTHETIC_CHECKPOINT_MARKER"}',
+    'docs/FEATURE_REGISTRY.json':'{"features":[{"id":"F-001","title":"Public \\"<title>","evidence":["SYNTHETIC_LIFECYCLE_MARKER"]}]}',
+    'docs/progress/PROMPT_REPORTS/REPORT_001.md':'PASS public fixture <script>synthetic()</script>',
+    'docs/decisions/ADR-001.md':'Public architecture decision',
+  };
+  for(const root of [state,source])for(const [relative,content] of Object.entries(inputs)){
+    const file=path.join(root,relative);
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(file,content);
+  }
+  run(['report']);
+  const out=path.join(state,'docs/visual-report');
+  const output=fs.readdirSync(out,{recursive:true,withFileTypes:true})
+    .filter(entry=>entry.isFile())
+    .map(entry=>fs.readFileSync(path.join(entry.parentPath??entry.path,entry.name),'utf8')).join('\n');
+  assert.doesNotMatch(output,/SYNTHETIC_|project-plans|docs\/intake|docs\/evidence|PROMPT_REPORTS\/backups/);
+  assert.match(output,/PASS public fixture &lt;script&gt;synthetic\(\)&lt;\/script&gt;/);
+  assert.match(output,/Public &quot;&lt;title&gt;/);
+  assert.match(output,/Public architecture decision/);
+});
+
+test('report refuses linked docs roots, eligible directories, documents and registries',t=>{
+  const {state,source,base}=fixture(t);
+  const outside=path.join(base,'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside,'REPORT_001.md'),'SYNTHETIC_EXTERNAL_MARKER');
+  const out=path.join(state,'docs/visual-report');
+  const docs=path.join(source,'docs');
+  const reject=()=> {
+    assert.throws(()=>report(state,{sourceRoot:source}),/symlink/i);
+    assert.equal(fs.existsSync(out),false);
+    assert.deepEqual(fs.readdirSync(state),['docs']);
+  };
+  fs.symlinkSync(outside,docs,'junction');
+  reject();
+  fs.unlinkSync(docs);
+  fs.mkdirSync(path.join(docs,'progress'),{recursive:true});
+  fs.symlinkSync(outside,path.join(docs,'progress/PROMPT_REPORTS'),'junction');
+  reject();
+  fs.unlinkSync(path.join(docs,'progress/PROMPT_REPORTS'));
+  fs.symlinkSync(path.join(outside,'REPORT_001.md'),path.join(docs,'ARCHITECTURE.md'),'file');
+  reject();
+  fs.unlinkSync(path.join(docs,'ARCHITECTURE.md'));
+  fs.symlinkSync(path.join(outside,'REPORT_001.md'),path.join(state,'docs/FEATURE_REGISTRY.json'),'file');
+  reject();
+});
+
+test('checkout help and version do not require or initialize state',t=>{
+  const {source,env}=fixture(t);
+  fs.writeFileSync(path.join(source,'package.json'),'{"name":"project-autopilot-docs-cli"}');
+  execFileSync('git',['init','-q',source]);
+  const before=fs.readdirSync(source);
+  for(const args of [[],['help'],['--help'],['version']]){
+    const stdout=execFileSync(process.execPath,[cli,...args],{cwd:source,env,encoding:'utf8'});
+    assert.match(stdout,args[0]==='version'?/^3\./:/autopilot/i);
+  }
+  assert.throws(()=>execFileSync(process.execPath,[cli,'status'],{cwd:source,env,encoding:'utf8'}),/Self-hosting/);
+  assert.deepEqual(fs.readdirSync(source),before);
+});
+
+test('report refuses a hard link and a file replaced at open time',t=>{
+  const {state,base}=fixture(t);
+  const target=path.join(state,'docs/PROJECT_SPECIFICATION.md');
+  const external=path.join(base,'external.md');
+  fs.writeFileSync(external,'SYNTHETIC_EXTERNAL_MARKER');
+  fs.unlinkSync(target);
+  fs.linkSync(external,target);
+  assert.throws(()=>report(state),/linked report input/);
+  fs.unlinkSync(target);
+  fs.writeFileSync(target,'original');
+  const canonicalTarget=fs.realpathSync.native(target);
+  const open=fs.openSync;
+  fs.openSync=(file,...args)=>{
+    if(file===canonicalTarget){
+      fs.renameSync(target,target+'.original');
+      fs.renameSync(external,target);
+    }
+    return open(file,...args);
+  };
+  try {assert.throws(()=>report(state),/changed during read/);}
+  finally {fs.openSync=open;}
+  assert.deepEqual(fs.readdirSync(state),['docs']);
+});

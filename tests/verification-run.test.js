@@ -11,7 +11,8 @@ import {verificationRun} from '../src/verification-run.js';
 const cli = fileURLToPath(new URL('../bin/autopilot.js',import.meta.url));
 function fixture(t) {
   const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'verification-run-')));
-  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+  // A terminated npm descendant can briefly hold the fixture directory open on Windows.
+  t.after(()=>fs.promises.rm(base,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
   const sourceRoot=path.join(base,'source'),stateRoot=path.join(base,'state');
   fs.mkdirSync(sourceRoot);fs.mkdirSync(stateRoot,{mode:0o700});
   const save=(root,rel,data)=>{

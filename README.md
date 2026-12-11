@@ -66,12 +66,14 @@ npx --no-install autopilot init   # fresh repo
 
 For a public source repository, keep operational data outside the checkout with
 `autopilot update --project <checkout> --state-dir <private-directory>`.
-Pass both options to subsequent commands.
+Pass both options to commands that use project state. `help`, `--help` and
+`version` work from the checkout root without resolving or creating state.
 Without `--state-dir`, existing single-root behavior is preserved. See
 [root and file ownership](docs/ROOT_OWNERSHIP.md) for the path contract.
 
 | Command | Purpose | Writes? |
 |---|---|---|
+| `autopilot help` / `--help` / `version` | Print CLI usage or package version | No |
 | `autopilot init` | New repo setup, safe agent bridge and starter docs | Yes; only missing files |
 | `autopilot prompt` | Print first-project prompt to copy/paste | No |
 | `autopilot update --dry-run` | Preview adoption/upgrades without filesystem changes | No |
@@ -90,7 +92,23 @@ Without `--state-dir`, existing single-root behavior is preserved. See
 | `autopilot rollback --dry-run` | See last package-policy update rollback plan | No |
 | `autopilot rollback` | Guarded rollback of last managed change | Yes; preserves user edits |
 
-Use `--project <path>` to point to a different project and `--json` for machine-readable status/next/doctor. All CLI operations are local; no API key or LLM subscription is required.
+Use `--project <path>` to point to a different project and `--json` for machine-readable status/next/doctor. Analysis runs locally and requires no LLM subscription or API key. `upgrade` and its preview query the npm registry. `report --gsap-cdn` optionally loads a browser-side script from a CDN.
+
+### Phase 8 onboarding and planning
+
+| Command | Purpose |
+|---|---|
+| `autopilot onboard --mode inspect` | Preview management state and development stage |
+| `autopilot intake --from FILE` | Preview prompt intake; use `--bootstrap` for an explicit private archive |
+| `autopilot discover` | Inspect the selected checkout or subproject without running scripts |
+| `autopilot map-requirements --use-intake` | Map archived requirements to traceable draft candidates |
+| `autopilot gap-analysis --use-intake` | Compare requirements and available implementation evidence |
+| `autopilot project-plan --mode new` | Preview a new-project plan; use `--mode adopt` for existing projects |
+| `autopilot registry add --approved-plan --dry-run …` | Preview applying an exact, owner-approved Registry batch |
+| `autopilot registry undo --dry-run` | Preview guarded undo |
+| `autopilot resume-plan` | Inspect recovery, eligibility and evidence before continuing |
+
+See [Phase 8 inputs, approval requirements and compatibility limits](docs/COMPATIBILITY.md#project-onboarding).
 
 ### Everyday workflow in agent chat
 
@@ -111,7 +129,7 @@ The runtime CLI **does not execute AI agents**, override model selection or run 
 - **Managed update checks:** stored hashes validate only the v3-managed AGENTS block and policy. Changes outside that section are preserved. User edits inside managed assets produce a conflict, not an overwrite.
 - **Rollback:** `.autopilot/backups/<id>/operation.json` records prior file bytes and a before/after hash. Refuses rollback if managed outputs changed. Backups and manifest stay local; do not commit sensitive backups blindly.
 - **No automatic unknown future schema rewrites:** every actual breaking schema change must ship a versioned migrator and tests in that release. A newer unsupported manifest schema fails closed.
-- **Privacy:** `report` excludes common sensitive file names, avoids embedding the archived Master Prompt, HTML-escapes source content, and redacts common credentials. Redaction is **best effort**: inspect output before publishing or sharing. No external scripts are loaded by default. `--gsap-cdn` explicitly enables a third-party CDN request from the viewer's browser.
+- **Privacy:** `report` reads only documented source paths and projects selected Registry fields. Planning artifacts, intake, lifecycle evidence and checkpoints stay out of the report. Only share a report after reviewing the allowed documents and Registry descriptions. See [report input boundaries](docs/COMPATIBILITY.md#report-input-boundaries).
 - **Security gates:** relevant auth/data/privacy checks and release tests remain mandatory. No invented PASS or RELEASE_READY statuses.
 
 ## Developer workflow

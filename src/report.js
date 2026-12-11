@@ -1,27 +1,89 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {sha,readText,ensureSafe,fileJSON} from './project.js';
+import {sha,ensureSafe} from './project.js';
 import {isGitCheckout} from './roots.js';
 import {acquireOperationLock} from './operation-lock.js';
-import {findRegistry,metadata,status} from './registry.js';
+import {findRegistry,metadata} from './registry.js';
 
 const PAGES=['overview','specification','features','roadmap','releases','bugs','quality','architecture','decisions','history','sources'];
 const LABELS={overview:'نمای کلی',specification:'نیازمندی‌ها',features:'Featureها',roadmap:'نقشه راه',releases:'انتشارها',bugs:'باگ‌ها',quality:'کیفیت و تست',architecture:'معماری',decisions:'ADRs',history:'گزارش‌ها',sources:'منابع'};
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const sensitive=/(\.env|secret|credential|private|session|password|token|keychain)/i;
+const DOCUMENTS=['PROJECT_SPECIFICATION.md','DEVELOPMENT_PLAN.md','ARCHITECTURE.md'];
+const COLLECTIONS=[
+  ['docs',/^REPORT[_-]\d+\.md$/i],
+  ['docs/progress/PROMPT_REPORTS',/^REPORT[_-]\d+\.md$/i],
+  ['docs/decisions',/^ADR[_-]\d+\.md$/i],
+  ['docs/adr',/^ADR[_-]\d+\.md$/i],
+];
+const MAX_INPUT_BYTES=1024*1024;
+const MAX_TOTAL_BYTES=16*MAX_INPUT_BYTES;
+const MAX_DIRECTORY_ENTRIES=2000;
 const protect=t=>String(t).replace(/(?:sk-[a-zA-Z0-9_-]{12,}|Bearer\s+[a-z0-9._~+/-]{8,})/gi,'[REDACTED]').replace(/\b(api[_ -]?key|password|access[_ -]?token|secret)\b\s*[:=]\s*["']?[^\s"']+/gim,'$1=[REDACTED]');
-function walk(dir,base,files=[],max=1500,exclude) {
-  if(files.length>=max||!fs.existsSync(dir))return files;
-  for(const e of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){
-    if(files.length>=max)break;
-    const p=path.join(dir,e.name);if(e.isSymbolicLink()||p===exclude)continue;
-    if(e.isDirectory()){if(['visual-report','node_modules','.git'].includes(e.name)||sensitive.test(e.name))continue;walk(p,base,files,max,exclude);}
-    else if(e.isFile() && /\.(md|json|txt|yaml|yml)$/i.test(e.name) && !sensitive.test(e.name)){
-      const st=fs.statSync(p);if(st.size>1024*1024)continue;
-      const bytes=fs.readFileSync(p);const rel=path.relative(base,p).split(path.sep).join('/');
-      files.push({path:rel,bytes:st.size,hash:sha(bytes),content:rel.startsWith('docs/intake/')?'':protect(bytes.toString('utf8'))});
+
+function inputPath(root,relative,type) {
+  const file=ensureSafe(root,relative);
+  const stat=fs.lstatSync(file,{bigint:true,throwIfNoEntry:false});
+  if(!stat)return null;
+  if(!stat[type]() || fs.realpathSync.native(file)!==file) {
+    throw new Error('Unsupported or noncanonical report input: '+relative);
+  }
+  return {file,stat};
+}
+
+function readInput(root,relative,budget,{optional=false,maxBytes=MAX_INPUT_BYTES}={}) {
+  const input=inputPath(root,relative,'isFile');
+  if(!input&&optional)return null;
+  if(!input || input.stat.nlink!==1n)throw new Error('Missing or linked report input: '+relative);
+  const flags=fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0)|(fs.constants.O_NONBLOCK??0);
+  const fd=fs.openSync(input.file,flags);
+  try {
+    const verify=()=>{
+      const current=inputPath(root,relative,'isFile')?.stat;
+      const opened=fs.fstatSync(fd,{bigint:true});
+      if(!opened.isFile() || [current,opened].some(stat=>!stat || stat.nlink!==1n ||
+        ['dev','ino','size','mtimeNs','ctimeNs'].some(key=>stat[key]!==input.stat[key]))) {
+        throw new Error('Report input changed during read: '+relative);
+      }
+    };
+    verify();
+    const size=Number(input.stat.size);
+    if(size>maxBytes || size>budget.remaining)throw new Error('Report input byte limit exceeded');
+    const buffer=Buffer.alloc(size+1);
+    let length=0;
+    while(length<buffer.length) {
+      const count=fs.readSync(fd,buffer,length,buffer.length-length,null);
+      if(count===0)break;
+      length+=count;
     }
-  }return files;
+    verify();
+    if(length!==size)throw new Error('Report input changed during read: '+relative);
+    budget.remaining-=size;
+    return buffer.subarray(0,length);
+  } finally {fs.closeSync(fd);}
+}
+
+function reportDocuments(root,budget) {
+  const paths=DOCUMENTS.map(name=>'docs/'+name);
+  for(const [relative,pattern] of COLLECTIONS) {
+    const input=inputPath(root,relative,'isDirectory');
+    if(!input)continue;
+    const dir=fs.opendirSync(input.file);
+    try {
+      let count=0;
+      for(let entry;(entry=dir.readSync())!==null;) {
+        if(++count>MAX_DIRECTORY_ENTRIES)throw new Error('Report input directory limit exceeded');
+        if(pattern.test(entry.name))paths.push(relative+'/'+entry.name);
+      }
+    } finally {dir.closeSync();}
+  }
+  return paths.sort().flatMap(relative=>{
+    const bytes=readInput(root,relative,budget,{optional:true});
+    return bytes?[{path:relative,bytes:bytes.length,hash:sha(bytes),content:protect(bytes.toString('utf8'))}]:[];
+  });
+}
+function reportRoot(root) {
+  if(!fs.lstatSync(root).isDirectory())throw new Error('Unsupported report root directory');
+  return fs.realpathSync.native(root);
 }
 const panel=(title,body,sub='')=>`<section class="panel"><header><h2>${esc(title)}</h2><p>${esc(sub)}</p></header>${body}</section>`;
 const card=(label,value,detail='')=>`<div class="metric glass"><span class="eyebrow">${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(detail)}</small></div>`;
@@ -34,7 +96,7 @@ function outline(text){const matches=[...text.matchAll(/^#{1,4}\s+(.+)$/gm)].map
 function pageData(page,d){
   const features=d.features.records,bugs=d.bugs.records;
   const s=d.stat;const verified=s.byStatus.VERIFIED||0;
-  if(page==='overview')return `<div class="metrics">${card('Featureهای ثبت‌شده',s.features,'مستند به Registry')}${card('VERIFIED',verified,'نیازمند Evidence واقعی')}${card('باگ‌ها',s.bugs,'وضعیت واقعی Registry')}${card('منابع',d.docs.length,'غیرحساس و قابل نمایه')}</div>`+panel('پیشرفت Featureها',chart(s.byStatus),'نسبت وضعیت‌های ثبت‌شده، نه درصد زمان باقی‌مانده')+panel('وضعیت کنونی',`<div class="glass copy"><p>Phase: ${esc(s.state.phase||'UNKNOWN')}</p><p>Active: ${esc(s.state.activeTask||'NONE')}</p><p>Next: ${esc(s.next.task?.id||'UNKNOWN')} — ${esc(s.next.task?.title||'Not selected')}</p></div>`)+panel('بخش‌های گزارش','<div class="links">'+PAGES.filter(p=>p!=='overview').map(p=>`<a class="glass" href="${p}.html">${esc(LABELS[p])} ↗</a>`).join('')+'</div>');
+  if(page==='overview')return `<div class="metrics">${card('Featureهای ثبت‌شده',s.features,'مستند به Registry')}${card('VERIFIED',verified,'نیازمند Evidence واقعی')}${card('باگ‌ها',s.bugs,'وضعیت واقعی Registry')}${card('منابع',d.docs.length,'غیرحساس و قابل نمایه')}</div>`+panel('پیشرفت Featureها',chart(s.byStatus),'نسبت وضعیت‌های ثبت‌شده، نه درصد زمان باقی‌مانده')+panel('بخش‌های گزارش','<div class="links">'+PAGES.filter(p=>p!=='overview').map(p=>`<a class="glass" href="${p}.html">${esc(LABELS[p])} ↗</a>`).join('')+'</div>');
   if(page==='features')return panel('Featureها',recordList(features))+panel('توزیع وضعیت',chart(s.byStatus));
   if(page==='bugs')return panel('باگ‌ها',recordList(bugs));
   if(page==='specification')return panel('ساختار نیازمندی‌ها',outline(doc(d.docs,'PROJECT_SPECIFICATION.md')))+panel('Living Specification',`<details class="glass copy"><summary>مشاهده متن</summary><pre>${esc(doc(d.docs,'PROJECT_SPECIFICATION.md')||'موجود نیست')}</pre></details>`);
@@ -58,7 +120,9 @@ function htmlPage(label,slug,body,{gsap=false,design=false}={}){
 export function report(root,{gsapCdn=false,sourceRoot=root,output}={}){
   const implicitDefault=output===undefined;
   output??='docs/visual-report';
-  root=path.resolve(root);const base=ensureSafe(root,'docs');if(!fs.existsSync(base))throw new Error('docs/ folder missing');
+  root=path.resolve(root);
+  const stateInputRoot=reportRoot(root),sourceInputRoot=reportRoot(path.resolve(sourceRoot));
+  const base=ensureSafe(root,'docs');if(!fs.existsSync(base))throw new Error('docs/ folder missing');
   if(typeof output!=='string'||!output.trim()||path.isAbsolute(output)||path.win32.isAbsolute(output)||
      output.split(/[\\/]/).includes('..')||(process.platform!=='win32'&&output.includes('\\')))throw new Error('Report output must be a relative private directory');
   const out=ensureSafe(root,output);
@@ -66,28 +130,35 @@ export function report(root,{gsapCdn=false,sourceRoot=root,output}={}){
   const defaultOutput=path.join(base,'visual-report');
   if(!relative||relative.split(path.sep).some(part=>['.autopilot','.agent','node_modules'].includes(part))||out===base||base.startsWith(out+path.sep)||
      (out!==defaultOutput&&out.startsWith(defaultOutput+path.sep)))throw new Error('Report output overlaps protected state');
-  const legacyDefault=implicitDefault&&path.resolve(sourceRoot)===root&&out===defaultOutput;
+  const legacyDefault=implicitDefault&&sourceInputRoot===stateInputRoot&&out===defaultOutput;
   if(!legacyDefault&&(isGitCheckout(out)||isGitCheckout(root)))throw new Error('Report output must remain outside a Git checkout');
-  const docs=walk(base,root,[],1500,out);
-  if (path.resolve(sourceRoot)!==root) {
-    const sourceDocs=path.join(sourceRoot,'docs');
-    if(fs.existsSync(sourceDocs)) docs.push(...walk(sourceDocs,path.resolve(sourceRoot)));
+  const budget={remaining:MAX_TOTAL_BYTES};
+  const docs=reportDocuments(stateInputRoot,budget);
+  if(sourceInputRoot!==stateInputRoot)docs.push(...reportDocuments(sourceInputRoot,budget));
+  const registryRead=file=>readInput(stateInputRoot,path.relative(stateInputRoot,file),budget);
+  const features=findRegistry(stateInputRoot,'feature',registryRead),bugs=findRegistry(stateInputRoot,'bug',registryRead);
+  const counts=new Map();
+  for(const record of features.records){
+    const {status}=metadata(record);
+    counts.set(status,(counts.get(status)??0)+1);
   }
-  const features=findRegistry(root),bugs=findRegistry(root,'bug'),stat=status(root);
+  const stat={features:features.records.length,bugs:bugs.records.length,byStatus:Object.fromEntries(counts)};
   const data={docs,features,bugs,stat};
   const outputs={'assets/report.css':CSS,'assets/report.js':JS,
     'index.html':'<!doctype html><html lang="fa"><head><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=pages/overview.html"><title>Project Atlas</title></head><body><a href="pages/overview.html">Open report</a></body></html>',
-    'data/summary.json':JSON.stringify({features:stat.features,bugs:stat.bugs,counts:stat.byStatus,sourceHashes:docs.map(d=>({path:d.path,hash:d.hash})),state:stat.state},null,2)};
+    'data/summary.json':JSON.stringify({features:stat.features,bugs:stat.bugs,counts:stat.byStatus,sourceHashes:docs.map(d=>({path:d.path,hash:d.hash}))},null,2)};
   for(const p of PAGES) outputs[`pages/${p}.html`]=htmlPage(LABELS[p],p,pageData(p,data),{gsap:gsapCdn});
   outputs['design-system/index.html']=htmlPage('Design System','design-system',DESIGN,{gsap:gsapCdn,design:true});
   const unlock=acquireOperationLock(root,'report');
   let changed=0,unchanged=0;
   const manifest={generator:'project-autopilot-docs-cli',version:'3',sources:docs.map(x=>({path:x.path,hash:x.hash})),pages:Object.fromEntries(Object.entries(outputs).map(([k,v])=>[k,sha(v)]))};
-  const stage=ensureSafe(root,relative+'.stage'),backup=ensureSafe(root,relative+'.backup');
   try {
+    const stage=ensureSafe(root,relative+'.stage'),backup=ensureSafe(root,relative+'.backup');
     if(fs.existsSync(stage)||fs.existsSync(backup))throw new Error('Interrupted report generation: leave all copies intact. The .backup directory holds the previous report; validate its manifest hashes before restoring it to the output path when output is absent. If output exists, validate it before manually removing .backup. The .stage directory may be incomplete; never restore it without validating every manifest hash. Resolve these directories manually before retrying.');
     if(fs.existsSync(out)){
-      const old=fs.readFileSync(ensureSafe(root,path.join(relative,'manifest.json')),'utf8');
+      const maxOwnedBytes=16*MAX_TOTAL_BYTES;
+      const readOwned=file=>readInput(stateInputRoot,path.join(relative,file),{remaining:maxOwnedBytes},{maxBytes:maxOwnedBytes});
+      const old=readOwned('manifest.json').toString('utf8');
       const owner=JSON.parse(old);
       if(owner.generator!==manifest.generator||!owner.pages||typeof owner.pages!=='object')throw new Error('Report output is not owned by Autopilot');
       const known=new Set([...Object.keys(owner.pages),'manifest.json']);
@@ -102,8 +173,9 @@ export function report(root,{gsapCdn=false,sourceRoot=root,output}={}){
         }else if(entry.isFile())files.push(path.relative(out,file).split(path.sep).join('/'));else throw new Error('Unsupported report output entry');
       }}
       collect(out);
-      if(files.length!==known.size||files.some(file=>!known.has(file)))throw new Error('Report output contains unknown files');
-      for(const [file,hash] of Object.entries(owner.pages))if(sha(fs.readFileSync(ensureSafe(root,path.join(relative,file))))!==hash)throw new Error('Report output contains user-modified files');
+      if(files.length!==known.size||files.some(file=>!known.has(file)||
+        (file!=='manifest.json'&&!Object.hasOwn(outputs,file))))throw new Error('Report output contains unknown files');
+      for(const [file,hash] of Object.entries(owner.pages))if(sha(readOwned(file))!==hash)throw new Error('Report output contains user-modified files');
       for(const [file,body] of Object.entries(outputs)){
         if(owner.pages[file]===sha(body))unchanged++;else changed++;
       }
