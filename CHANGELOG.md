@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.0-beta.5]
+
+### Fixed
+- `resume-plan` recognizes `PARTIALLY_IMPLEMENTED` tasks selected by the existing project rules. Read-only continuation still requires verified prerequisites, no declared blockers, sufficient context, and consistent checkpoint and recovery evidence.
+- Tracked changes, including package upgrades, still require `NEEDS_REVIEW` when the other continuation checks pass. Lifecycle transitions retain their existing authorization and human approval requirements.
+
 ## [3.0.0-beta.4]
 
 ### Added

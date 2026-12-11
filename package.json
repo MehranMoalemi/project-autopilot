@@ -1,6 +1,6 @@
 {
   "name": "project-autopilot-docs-cli",
-  "version": "3.0.0-beta.4",
+  "version": "3.0.0-beta.5",
   "autopilotUpgradeProtocol": 1,
   "description": "Project Autopilot CLI: documentation-first AI development governance with safe upgrades and visual reports",
   "repository": {
