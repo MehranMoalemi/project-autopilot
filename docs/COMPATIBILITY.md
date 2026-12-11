@@ -246,6 +246,12 @@ The preview reads authoritative selection JSON; referenced files and policies ar
 
 `autopilot resume-plan [--task-id ID] [--max-files N] [--max-bytes N] [--expect-resume-sha256 HEX] [--json]` is read-only. It checks the checkpoint active task for continuation and otherwise uses the existing selector, including configured priority, scope and MVP rules. Results distinguish `SAFE_TO_RESUME`, `NO_ELIGIBLE_TASK`, `NEEDS_REVIEW`, `BLOCKED_RECOVERY` and `INSUFFICIENT_EVIDENCE`. Only `SAFE_TO_RESUME` sets `canContinue`.
 
+- **Task selection.** The configured selector and checkpoint determine the candidate. Resume recognizes `NOT_STARTED`, `READY`, `IN_PROGRESS`, `PARTIALLY_IMPLEMENTED`, `TODO` and `OPEN` after existing case normalization. Completed, blocked and unknown statuses cannot resume. Direct prerequisites must be in a recognized completed status. The task's optional `blockers` field must be absent or an empty array.
+- **Context readiness.** Mandatory files and instructions must fit the context budget. A ready context can still accompany an ineligible task, tracked Git changes or pending recovery.
+- **Safe continuation.** `SAFE_TO_RESUME` requires the task, context, Git, checkpoint and recovery checks to agree. Tracked changes such as a package upgrade still yield `NEEDS_REVIEW` when the other checks pass.
+- **Lifecycle authorization.** `PARTIALLY_IMPLEMENTED` is supported for read-only continuation of existing work. The official transition command keeps its own status table and approval requirements. A resume preview grants no permission to transition a task or execute verification.
+
+
 When you say **continue** in an Agent chat, the Agent should use the same source and private state roots throughout:
 
 1. Run `autopilot next --json` and `autopilot resume-plan --json`. Review pending recovery, context gaps, stale checkpoints or inconsistent bytes before development. Use the applicable existing undo or rollback preview for diagnosis. Preserve the current files and backups.

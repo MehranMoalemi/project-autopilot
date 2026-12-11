@@ -152,3 +152,69 @@ test('context budgets cover both roots, and same-size approval or source edits i
  assert.equal(changed.canContinue,false);
  assert.match(changed.reasons.join(' '),/snapshot is stale/);
 });
+
+function partialFixture(t) {
+ const f=fixture(t);
+ Object.assign(f.tasks[0],{id:'F-196',status:'PARTIALLY_IMPLEMENTED',dependencies:['F-195','F-178'],blockers:[]});
+ for(const id of f.tasks[0].dependencies)f.tasks.push({id,status:'VERIFIED',dependencies:[]});
+ f.registry();
+ f.state({active_task:null});
+ return f;
+}
+
+test('brownfield partial task selected by next can resume on a clean checkout without writes',t=>{
+ const f=partialFixture(t),before=snapshot(f.base);
+ const {task}=selectNext(f.roots.stateRoot);
+ assert.equal(task.id,'F-196');
+ assert.equal(task.status,'PARTIALLY_IMPLEMENTED');
+ const plan=f.plan({maxFiles:32,maxBytes:1048576});
+ assert.equal(plan.task.id,'F-196');
+ assert.equal(plan.context.ready,true);
+ assert.equal(plan.git,'CLEAN_TRACKED');
+ assert.equal(plan.status,'SAFE_TO_RESUME');
+ assert.deepEqual(snapshot(f.base),before);
+ f.state({active_task:'F-196',next_task:'F-196'});
+ assert.equal(f.plan().canContinue,true);
+});
+
+test('explicit partial task with an unfinished prerequisite or blockers needs review',t=>{
+ const f=partialFixture(t);
+ const inspect=()=>f.plan({taskId:'F-196'});
+ f.tasks[1].status='PARTIALLY_IMPLEMENTED';
+ f.registry();
+ assert.equal(inspect().status,'NEEDS_REVIEW');
+ assert.match(inspect().reasons.join(' '),/unfinished dependencies/);
+ f.tasks[1].status='VERIFIED';
+ for(const blockers of [['synthetic blocker detail'], 'unsupported blocker shape']){
+  f.tasks[0].blockers=blockers;
+  f.registry();
+  const plan=inspect();
+  assert.equal(plan.status,'NEEDS_REVIEW');
+  assert.match(plan.reasons.join(' '),/declared blockers or invalid blocker metadata/);
+  assert.doesNotMatch(JSON.stringify(plan),/synthetic blocker detail|unsupported blocker shape/);
+ }
+});
+
+test('partial task still requires ready context and clean tracked Git',t=>{
+ const f=partialFixture(t);
+ const limited=f.plan({maxBytes:1});
+ assert.equal(limited.status,'INSUFFICIENT_EVIDENCE');
+ assert.equal(limited.context.ready,false);
+ f.save(f.roots.sourceRoot,'AGENTS.md','synthetic tracked upgrade');
+ const dirty=f.plan();
+ assert.equal(dirty.git,'DIRTY_TRACKED');
+ assert.equal(dirty.context.ready,true);
+ assert.equal(dirty.status,'NEEDS_REVIEW');
+ assert.deepEqual(dirty.reasons,['Tracked source changes exist']);
+});
+
+test('completed, blocked and unknown statuses do not become resumable',t=>{
+ const f=partialFixture(t);
+ for(const status of ['DONE','BLOCKED','UNKNOWN_LEGACY_STATUS','PARTIALLY IMPLEMENTED']){
+  f.tasks[0].status=status;
+  f.registry();
+  const plan=f.plan({taskId:'F-196'});
+  assert.equal(plan.status,'NEEDS_REVIEW');
+  assert.equal(plan.canContinue,false);
+ }
+});
