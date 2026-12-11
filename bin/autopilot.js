@@ -239,6 +239,8 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
   if(registryBaselineOptions.some(key=>Object.hasOwn(o,key))&&(command!=='registry'||args[0]!=='add'))throw new Error('Registry baseline options are only for registry add');
   if(o.measure && command!=='verification-run')throw new Error('--measure requires verification-run');
   if(o.agent && command!=='prompt')throw new Error('Agent profile selection requires autopilot prompt');
+  if(command==='help'||command==='--help') {console.log(HELP);return;}
+  if(command==='version') {console.log(PACKAGE.version);return;}
   let roots;
   try {
     roots=resolveRoots(path.resolve(cwd,o.project||'.'),o['state-dir']);
@@ -273,8 +275,6 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       if(args.length!==1||!['add','undo'].includes(args[0]))throw new Error('Use registry add --from FILE or registry undo');
       print(registryAdd(root,{from:o.from,dryRun:!!o['dry-run'],undo:args[0]==='undo',
         expectRegistrySha256:o['expect-registry-sha256'],expectCheckpointSha256:o['expect-checkpoint-sha256']}),stringify);return;
-    case 'help':case '--help':console.log(HELP);return;
-    case 'version': console.log(PACKAGE.version);return;
     case 'config':{
       const [action,key,raw]=args;
       if(!['show','get','set','unset'].includes(action)||

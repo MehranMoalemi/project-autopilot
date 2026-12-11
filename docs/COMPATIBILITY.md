@@ -279,3 +279,20 @@ Starting sets an empty active checkpoint, refuses another active task, and prese
 The fixed check IDs are `docs` (`check:docs`), `affected` (`test:affected`), `static` (`check`), `privacy` (`privacy:check`) and `full` (`verify`). All run via the npm CLI installed alongside the active Node executable, with the source root as working directory. Documentation and application plans use dedicated scripts where present. Missing focused scripts escalate to full verification. Integration, security, privacy, unknown risk and nonincremental boundaries require `verify`. Privacy is always checked explicitly. A project may raise the floor with `verification.minimumRisk` and add fixed IDs with `verification.requiredChecks` in private config. Missing required scripts block execution. Supply the actual risk of the change, or register a structured `verificationRisk` on the task. Free-text task notes are not used to lower the gate.
 
 Checks stop on failure, interruption, timeout or excessive output. The overall execution deadline is 15 minutes. Each check has a wall-clock limit of 120–600 seconds and a combined stdout/stderr limit of 2 MiB. The result reports status, exit code and observed output size without retaining raw subprocess output. Execution requires an existing external private state root. Evidence goes under `.autopilot/backups/verification/`. A terminated executor may leave an incomplete record and the usual operation lock. Cancellation and forced stops request process-tree termination where supported and report descendant cleanup as unverified. Scripts have the permissions of the current user, so run only reviewed project code. The run does not update task status or checkpoint.
+
+
+## Report input boundaries
+
+`report` accepts the following source paths from the project and state roots. Each is relative to its root.
+
+- `docs/PROJECT_SPECIFICATION.md`, `docs/DEVELOPMENT_PLAN.md` and `docs/ARCHITECTURE.md`.
+- Numbered Markdown reports (`REPORT_001.md` or `REPORT-001.md`) directly in `docs/` or `docs/progress/PROMPT_REPORTS/`.
+- Numbered Markdown ADRs (`ADR-001.md` or `ADR_001.md`) directly in `docs/decisions/` or `docs/adr/`.
+
+The canonical feature and bug registries are read from the state root only. The report renders IDs, titles, status, priority, descriptions and counts. Review those fields and the allowed Markdown before sharing. Report manifests contain only allowed document paths and hashes, plus output hashes. The report omits checkpoint data, intake, project plans, private review decisions, lifecycle evidence and other operational files.
+
+Symlinks, directory junctions, special files and hard-linked files at eligible input paths fail closed. Other directories are not traversed. Input is limited to 1 MiB per file, 16 MiB in aggregate and 2,000 entries per allowlisted directory. The report checks canonical paths and file identity around bounded descriptor reads. Portable Node.js filesystem APIs cannot make the whole scan an atomic snapshot against concurrent directory replacement. Generate reports from a trusted, stable checkout. Text and quoted HTML attributes are escaped. Common credential patterns receive best-effort redaction in admitted Markdown. The default HTML loads no remote script. `--gsap-cdn` makes an explicit browser-side CDN request.
+
+`help`, `--help` and `version` work without a state directory. `upgrade`, including its preview, may contact the npm registry. CLI analysis uses local evidence.
+
+The CI matrix exercises Ubuntu and Windows on Node 20, 22 and 24. Timeout tests use bounded retries for intermittent Windows fixture cleanup errors. Production verification continues to report descendant termination as unverified after forced interruption.

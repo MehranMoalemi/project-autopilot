@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Phase 8 CLI workflows for onboarding, Master Prompt intake, existing-project discovery, requirement mapping, gap analysis, owner-reviewed planning, guarded Registry apply and undo, and recovery-aware continuation.
+
+### Fixed
+- Visual reports only read allowed documentation paths and selected Registry fields. Unsafe linked inputs fail closed and private planning and checkpoint data are excluded.
+- Help and version output work from the source checkout without a private state directory.
+- Verification tests retry transient Windows fixture deletion failures within a fixed limit.
+
 ## [3.0.0-beta.3] - 2026-12-04
 
 ### Added
