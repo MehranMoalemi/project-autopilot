@@ -98,8 +98,9 @@ test('documentation-plan CLI leaves split roots, lock and recovery metadata unch
   const root=fixture(t);
   const source=path.join(root,'source'), state=path.join(root,'state');
   fs.mkdirSync(source);
-  const args=[fileURLToPath(new URL('../bin/autopilot.js',import.meta.url)),'documentation-plan',
-    '--project',source,'--state-dir',state,'--event','task-completed','--json'];
+  const cli=fileURLToPath(new URL('../bin/autopilot.js',import.meta.url));
+  const roots=['--project',source,'--state-dir',state,'--json'];
+  const args=[cli,'documentation-plan',...roots,'--event','task-completed'];
   const preview=()=>JSON.parse(execFileSync(process.execPath,args,{encoding:'utf8'}));
   assert.equal(preview().mode,'existing');
   assert.equal(fs.existsSync(state),false);
@@ -114,5 +115,8 @@ test('documentation-plan CLI leaves split roots, lock and recovery metadata unch
   }
   const before=snapshot(root);
   assert.deepEqual(preview(),{mode:'lean',event:'task-completed',records:['registry','checkpoint']});
+  for(const command of ['status','next','resume-plan']) {
+    JSON.parse(execFileSync(process.execPath,[cli,command,...roots],{encoding:'utf8'}));
+  }
   assert.deepEqual(snapshot(root),before);
 });

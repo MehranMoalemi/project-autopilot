@@ -3,13 +3,22 @@
 **Goal:** Ship a real runnable product quickly, with clean code, security, correct acceptance criteria, traceable progress and minimal overhead. The npm engine lives inside `node_modules`, but original prompt, living specification, feature/bug registries, ADRs, reports, decisions and project state belong to their configured source or private state workspace.
 
 ## Normal development (`continue`, `ادامه بده`)
-1. Recover existing state and select the next eligible task; read **only that task's** metadata, scoped requirements and code. Do not reread all original prompts/reports/history.
-2. Reuse existing product/UX direction and patterns. Choose one plausible direction and implement a working slice. No repeated design exploration, elaborate Design System or broad refactoring unless the task acceptance criteria or observed risk require it.
-3. Run targeted verification for changed behavior; do **not** claim tests passed without evidence. Always preserve auth, privacy, security, data integrity and explicit acceptance/integration checks.
-   Assess the consequences of the actual diff, including instructions and examples. A documentation edit that changes a security or release procedure requires the corresponding stronger checks. Use the highest applicable risk. For a preview use `autopilot verification-plan --risk TYPE` with the usual roots. Documentation requires relevant content/link validation and privacy checks. Application changes require affected tests and static checks. Migration, lifecycle and filesystem changes also require integration and recovery tests. Security, upgrade, rollback, privacy or unclear impact requires full verification and applicable security regressions.
-   Run the full project gate at every PR, release and publication boundary. During incremental work repeat full verification when risk, changed inputs or stricter project policy requires it. Include any additional checks required by the project. Record actual results or NOT_RUN in the usual concise summary and honor existing stop conditions.
-4. Update affected canonical records only. Summarize changed files, actual test results including NOT_RUN, blockers, and next task in a short report.
-5. In **chat** state the selected Next Task ID/title and concise ECONOMICAL and HIGHER_ACCURACY suggestions for both tools. Use `autopilot recommend --task-id ...` for an already-selected task. Report missing model evidence without guessing.
+1. Read the checkpoint, authoritative task record and applicable instructions. Resume eligible active work first. Otherwise use the authoritative project selector, including existing custom priority and MVP rules. Reuse current scoped context and verification evidence while their inputs and requirements still match. Resolve recovery, stale evidence and context gaps before work.
+2. Choose the smallest meaningful slice of the authorized task. Classify the risk from the actual change and implement the slice before recording outcomes. Reuse existing product and architecture decisions. Expand discovery or planning only when evidence is missing, stale or conflicting.
+3. Use the appropriate checks below and honor all project-specific gates. Record actual results and identify mandatory or relevant checks left pending.
+4. Update only canonical facts that materially changed. Apply lifecycle updates through the existing authorized workflow. Never infer a transition from a preview, task selection, implementation or test outcome.
+5. Give one short chat summary of the change, relevant checks, real blockers and the next eligible task if available. Recommend models only on request or when project policy requires it. Reuse the current selection and qualify availability with evidence. Start another task only when authorized by the user or the established continuation workflow.
+
+## Verification by risk
+
+| Change risk | Default checks |
+| --- | --- |
+| Low: wording, formatting or behavior-preserving edits | Review the affected content, links or relevant lightweight static checks. Add a test only for a concrete regression risk. Use the documentation tier, including its privacy check, for documentation-only changes. |
+| Medium: isolated behavior or UI changes | Add or update targeted tests when they cover meaningful behavior. Run affected tests and applicable type, static or build checks. Use the application tier for isolated application changes. |
+| High: authentication, authorization, security, privacy, financial behavior, migration, filesystem, concurrency, lifecycle or recovery | Test the actual boundary and run relevant integration and recovery checks. Run full verification for security, privacy, upgrade, rollback or unclear impact. Classify changes to instructions and examples by their consequences, including security and release procedures. |
+| Formal PR, release and publication boundaries | Run the full required gate and all applicable security, privacy, integration and release checks. |
+
+Use the strongest applicable risk or project floor. Keep existing security, privacy, data integrity, acceptance and integration requirements. Use `autopilot verification-plan` when the check scope needs review, or `verification-run` when inspecting or using the fixed executor. A preview never runs checks. The executor's trust and consent gates and fallback to full verification remain mandatory when applicable. Repeat unchanged checks only for a concrete reason such as a required gate, changed inputs or an inconclusive result. Never invent or inflate test evidence.
 
 ## Milestones
 At meaningful user-releasable milestones, schedule up to two tracked tasks: targeted debt cleanup only when concrete evidence warrants it, then required Release Verification (build, applicable E2E/integration, security/privacy, accessibility, performance). Never insert these after every small task. Do not invent task IDs or overwrite custom registry schema; use the existing registry/task allocator.
@@ -22,18 +31,20 @@ Existing v2/v2.1/v2.2/v2.3/v2.4 custom policy and state remain. Project-specific
 
 ## Documentation ownership and update triggers
 
-Use `documentation.mode` in the user-owned stateRoot `.autopilot/config.json`. Missing or unrecognized mode preserves the project's existing workflow. Never infer a mode from `profile`. Explicit project rules (including MVP-first, report cadence and approval boundaries) always apply. Apply the following triggers only when a recognized documentation mode is selected.
+Apply these triggers as defaults in all modes. Always preserve explicit project rules, required reporting cadences and historical records. Read `documentation.mode` from the user-owned stateRoot config for additional recording requirements. Missing or unknown modes preserve existing project workflows. Never infer a mode from `profile`.
 
-| Authority or output | When to read or write |
+| Record | Material change that warrants an update |
 | --- | --- |
-| Registry and minimal checkpoint | Resume from active ID and its real registry status. On completion patch the affected record and evidence, then checkpoint active/next ID, phase or blocker only if changed. If interrupted between writes, reconcile from registry before resuming. |
-| Original intake, specification, architecture, development plan, ADRs | Read scoped references. Preserve intake and historical decisions. Patch requirements, design or scope only on a material change; record a new decision when appropriate. |
-| Progress summaries, incomplete lists, prompt reports, visual report | Derived views. Preserve user annotations. Refresh on explicit request or required project cadence. |
-| User rules, settings and managed integration | Change on user configuration or guarded adoption/update. Never edit managed hashes by hand. |
-| Installation manifest, backups and recovery journal | Written by lifecycle commands under their existing safeguards. |
+| Feature Registry | Actual status, acceptance evidence or dependency changes. Preserve lifecycle history. |
+| Bug Registry | An observed bug, status change or resolution. |
+| Checkpoint | A real change to the active or next ID, phase or blocker. Reconcile discrepancies through the existing recovery workflow. |
+| Specification, architecture, development plan and ADRs | Scoped change to requirements, design, scope, sequence, priority or dependencies. Preserve original intake and prior decisions. |
+| Project Status and Incomplete Features | Meaningful milestone, project-state or outstanding-work change. Reference canonical records instead of repeating them. |
+| NEXT_TASK | The authoritative selection changed and project policy requires this persisted derived view. |
+| Prompt reports | Explicit project requirement or request, formal checkpoint, audit or release boundary. Reuse an existing report for that event. |
+| User settings and managed integration | User configuration or guarded adoption/update. Never edit managed hashes by hand. |
+| Manifest, backups and recovery journals | Existing authorized operations under their established safeguards. |
 
-In **lean** mode an ordinary task writes only changed authoritative information. If nothing changed, write nothing, including timestamps. On a specification-only correction edit just the relevant requirement unless task/checkpoint facts also changed. Use a short chat summary with actual checks and next action.
-In **standard** mode use lean triggers and refresh the human progress summary at milestone boundaries.
-In **comprehensive** mode record additional observed task evidence in the affected registry record when available and required milestone decision history, referencing canonical records rather than duplicating their contents.
+Inspection, selection, previews and repeated check results leave canonical records alone unless new authoritative facts must be recorded. Compare facts before saving. Skip timestamp-only and formatting-only rewrites. During routine development, use chat for the completion summary. Keep required report content in one location and reference authoritative evidence rather than copying it.
 
-Read the checkpoint, active record, applicable rules and scoped sources first. Expand context only when a dependency, changed source or recovery discrepancy requires it. Finish one coherent increment and honor existing stop conditions. Never shorten historical documents to meet a length target.
+Lean mode records changed authoritative facts. Standard mode also refreshes materially changed progress at milestones. Comprehensive mode adds observed evidence and required milestone decisions with references. These modes preserve user annotations, managed-file ownership and any stricter project requirements.

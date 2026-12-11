@@ -22,7 +22,15 @@ test('default and custom private report outputs regenerate without touching sour
   const f=fixture(t),before=fs.readdirSync(f.source);
   const first=f.run(['report']);
   assert.equal(first.output,'docs/visual-report');
+  const history=path.join(f.state,'docs/visual-report/pages/history.html');
+  const time=new Date('2020-01-01T00:00:00Z');
+  fs.utimesSync(history,time,time);
+  const beforeHistory=fs.readFileSync(history);
+  const mtime=fs.statSync(history,{bigint:true}).mtimeNs;
   assert.equal(f.run(['report']).changed,0);
+  assert.deepEqual(fs.readFileSync(history),beforeHistory);
+  assert.equal(fs.statSync(history,{bigint:true}).mtimeNs,mtime);
+  assert.equal(fs.existsSync(path.join(f.state,'docs/visual-report.backup')),false);
   const custom=f.run(['report','--output','reports/custom']);
   assert.equal(custom.output,'reports/custom');
   assert.ok(fs.existsSync(path.join(f.state,custom.entry)));

@@ -254,9 +254,9 @@ The preview reads authoritative selection JSON; referenced files and policies ar
 
 When you say **continue** in an Agent chat, the Agent should use the same source and private state roots throughout:
 
-1. Run `autopilot next --json` and `autopilot resume-plan --json`. Review pending recovery, context gaps, stale checkpoints or inconsistent bytes before development. Use the applicable existing undo or rollback preview for diagnosis. Preserve the current files and backups.
-2. Run `autopilot context-plan --task-id ID --json` and read the mandatory instructions from both roots. Choose the appropriate existing Agent profile with `autopilot prompt --agent codex` or `--agent claude`. Increase the context preview budgets explicitly when mandatory resources do not fit. Use the same budgets when rechecking a resume digest.
-3. Run `autopilot verification-plan` and `autopilot verification-run --task-id ID` for read-only previews. Verification execution still requires the existing `--execute --trust-checkout` gates. Selection, accepting a suggestion in chat and all previews leave lifecycle state unchanged.
+1. Run `autopilot resume-plan --json` first. Use `autopilot next --json` when a separate selection is needed and no project selector takes precedence. Review pending recovery, context gaps, stale checkpoints or inconsistent bytes before development. Use the applicable existing undo or rollback preview for diagnosis. Preserve the current files and backups.
+2. Use the existing context readiness result. Run `autopilot context-plan --task-id ID --json` if you need the file list or current evidence is stale. Read the mandatory instructions from both roots. Choose the appropriate existing Agent profile with `autopilot prompt --agent codex` or `--agent claude`. Increase the context preview budgets explicitly when mandatory resources do not fit. Use the same budgets when rechecking a resume digest.
+3. Use `autopilot verification-plan` to review check scope, or `autopilot verification-run --task-id ID` to preview the fixed executor. Follow the managed policy for proportional checks, material record updates and a concise chat summary. Verification execution still requires the existing `--execute --trust-checkout` gates. Selection, accepting a suggestion in chat and all previews leave lifecycle state unchanged.
 
 ```sh
 autopilot resume-plan --project ./checkout --state-dir /local/private-state --max-bytes 262144 --json
