@@ -80,7 +80,8 @@ Without `--state-dir`, existing single-root behavior is preserved. See
 | `autopilot upgrade --dry-run` | Resolve exact npm target and preview without local writes | No |
 | `autopilot upgrade` | Install exact npm target, run target CLI update and doctor | Yes |
 | `autopilot update` / `adopt` | Adopt old v2–v2.4 or sync v3 policy/bridge | Only managed files |
-| `autopilot doctor` | Inspect installation integrity and recognized schema | No |
+| `autopilot doctor` | Inspect installation integrity, current managed template freshness and recognized schema | No |
+| `autopilot policy-audit --json` | On-demand, read-only review of known legacy workflow patterns | No |
 | `autopilot status` | Registry/state summary | No |
 | `autopilot next [--json]` | Next eligible task, with one cheap Codex/Claude suggestion | No |
 | `autopilot recommend --task-id F-043` | Recommendation for **one** task already chosen by native selector | No |
@@ -126,7 +127,7 @@ The runtime CLI **does not execute AI agents**, override model selection or run 
 
 - **Legacy adoption:** recognizes v2–v2.4 common `AGENTS.md`, `docs/PROJECT_SPECIFICATION.md`, Feature/Bug Registry and `.agent/state.json`. It **does not** blindly rewrite any of those historical sources, nor erase reports/ADRs or Git changes. The new v3 bridge is an explicitly marked section appended to `AGENTS.md`.
 - **Read-only schema adapters:** support `features`/`tasks` arrays and common maps for status, next, model suggestion and HTML. Unknown schema yields warning/error, not guessed data. For write operations like milestone scheduling, only a supported list format with `F-NNN` IDs is accepted. An existing authoritative task selector should take precedence over a generic one.
-- **Managed update checks:** stored hashes validate only the v3-managed AGENTS block and policy. Changes outside that section are preserved. User edits inside managed assets produce a conflict, not an overwrite.
+- **Managed update checks:** stored hashes validate only the v3-managed AGENTS block and policy. Doctor also compares those hashes with the CLI’s current templates, even if versions match. Changes outside that section are preserved. User edits inside managed assets produce a conflict, not an overwrite. After an upgrade, run `autopilot policy-audit --json` once if legacy instructions appear to conflict; review project-owned lines rather than deleting them automatically. In explicitly configured `documentation.mode: lean`, the current routine policy replaces inherited generic Autopilot routines; explicit project requirements and gates remain binding.
 - **Rollback:** `.autopilot/backups/<id>/operation.json` records prior file bytes and a before/after hash. Refuses rollback if managed outputs changed. Backups and manifest stay local; do not commit sensitive backups blindly.
 - **No automatic unknown future schema rewrites:** every actual breaking schema change must ship a versioned migrator and tests in that release. A newer unsupported manifest schema fails closed.
 - **Privacy:** `report` reads only documented source paths and projects selected Registry fields. Planning artifacts, intake, lifecycle evidence and checkpoints stay out of the report. Only share a report after reviewing the allowed documents and Registry descriptions. See [report input boundaries](docs/COMPATIBILITY.md#report-input-boundaries).

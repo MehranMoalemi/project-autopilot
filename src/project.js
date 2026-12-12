@@ -199,11 +199,14 @@ export function inspect(root) {
   if (!m) issues.push('Package is not adopted; run autopilot update (or init for empty repository)');
   else {
     if (m.packageVersion!==PACKAGE.version) issues.push(`Project metadata version ${m.packageVersion} differs from CLI ${PACKAGE.version}; run autopilot update`);
+    const expected=currentManagedHashes();
+    for (const f of CONTROLLED) if (typeof m.managed?.[f] !== 'string') issues.push(`Managed manifest entry missing: ${f}`);
     for (const [f,hash] of Object.entries(m.managed||{})) {
       try {
         const data=read(root,f);
         const actual=f==='AGENTS.md'?extractBridge(data?.toString('utf8')||'')?.text:data;
         if (!actual || sha(actual)!==hash) issues.push(`Managed content modified or missing: ${f}`);
+        else if (CONTROLLED.has(f) && hash !== expected[f]) issues.push(`Managed template differs from current CLI: ${f}; run autopilot update --dry-run`);
       } catch (e){issues.push(e.message);}
     }
   }
@@ -211,6 +214,18 @@ export function inspect(root) {
 }
 export function fileJSON(root,rel,readFile) {return json(path.resolve(root),rel,readFile);}
 export function readText(root,rel,readFile) {return read(path.resolve(root),rel,readFile)?.toString('utf8')||null;}
+
+function currentManagedHashes() {
+  return {'AGENTS.md':sha(agentBlock()),[MANAGED_POLICY]:sha(template('POLICY.md'))};
+}
+// Separate template freshness from ownership: a valid older installation is
+// still eligible for the guarded update and must never be treated as user edits.
+export function hasCurrentPolicy(root) {
+  try {
+    const manifest=json(root,MANIFEST);
+    return Object.entries(currentManagedHashes()).every(([file,hash])=>manifest?.managed?.[file]===hash);
+  } catch {return false;}
+}
 
 export function hasManagedPolicy(root,readFile) {
   try {
