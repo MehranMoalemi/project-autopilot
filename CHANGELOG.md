@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- Detect stale managed policy templates even when installed version and manifest hashes agree; require a guarded update before generating a current agent profile.
+- Clarify lean-mode precedence over inherited generic Autopilot routines while preserving explicit project requirements, minimal scoped context, existing tests and material-only documentation updates.
+- Add an on-demand read-only `policy-audit` for known legacy instruction patterns. It reports relative paths and lines without editing user-owned rules.
+- In explicit lean mode, missing focused scripts block low/medium-risk incremental verification instead of silently running a full suite. Mandatory high-risk, formal and project-defined gates remain intact.
+
 ## [3.0.0-beta.5]
 
 ### Fixed

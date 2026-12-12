@@ -68,7 +68,8 @@ function readPlan(roots, options, readFile) {
   if (!record || registry.records.some(item=>!item || typeof item!=='object' || Array.isArray(item))) throw new Error('Verification requires a task in the project Registry');
   const matches = registry.records.filter(item=>item&&String(item.id||item.feature_id||item.task_id||item.bug_id||'').trim()===taskId);
   if (matches.length !== 1) throw new Error('Verification task identity is ambiguous');
-  const policy = fileJSON(stateRoot,'.autopilot/config.json',readFile)?.verification ?? {};
+  const config = fileJSON(stateRoot,'.autopilot/config.json',readFile);
+  const policy = config?.verification ?? {};
   const extra = policy.requiredChecks ?? [];
   if (typeof policy !== 'object' || Array.isArray(policy) ||
       !Array.isArray(extra) || extra.some(id=>!Object.hasOwn(checks,id))) {
@@ -90,7 +91,11 @@ function readPlan(roots, options, readFile) {
   const available = id => Object.hasOwn(packageData.scripts ?? {},checks[id].script) &&
     typeof packageData.scripts[checks[id].script] === 'string' && !!packageData.scripts[checks[id].script].trim();
   let tier = tiers[strongest];
-  if (strongest < 2 && tierChecks[tier].some(id=>!available(id))) tier = 'full';
+  // Preserve the historic fallback outside explicitly opted-in lean mode.
+  // In lean mode missing focused scripts are a blocker, not permission to
+  // run an unrelated full suite or mark the required checks as passed.
+  const lean = config?.documentation?.mode === 'lean';
+  if ((!lean || extra.includes('full')) && strongest < 2 && tierChecks[tier].some(id=>!available(id))) tier = 'full';
   const ids = [...new Set([...tierChecks[tier],...extra])];
   const npm = npmCli(sourceRoot,stateRoot);
   const blockers = ids.filter(id=>!available(id)).map(id=>`Missing project script for ${id}`);

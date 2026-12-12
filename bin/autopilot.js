@@ -19,6 +19,7 @@ import {contextPlan} from '../src/context-plan.js';
 import {resumePlan} from '../src/resume-plan.js';
 import {taskTransition} from '../src/task-transition.js';
 import {agentProfile} from '../src/agent-profile.js';
+import {policyAudit} from '../src/policy-audit.js';
 import {contextAnalytics} from '../src/analytics.js';
 import {formatOnboarding,onboard} from '../src/onboard.js';
 import {intake} from '../src/intake.js';
@@ -44,7 +45,8 @@ Usage: autopilot <command> [options]
   update --migrate-priorities [--dry-run]  Fill missing registry classifications
   update           Adopt existing v2–v2.4 or synchronize v3 managed bridge/policy
   adopt            Alias of update for an older project
-  doctor           Check installation health, registries, policy and warnings
+  doctor           Check installation health, registries and managed template freshness
+  policy-audit     Read-only advisory for known legacy routine instruction conflicts
   verification-plan  Preview checks for --risk TYPE [--minimum-risk TYPE] [--boundary incremental|pr|release|publication]
   verification-run  Preview project checks [--execute --trust-checkout] [--task-id ID] [--risk TYPE] [--boundary TYPE]
   documentation-plan Preview records for --event no-change|task-completed|specification-changed|milestone
@@ -320,6 +322,10 @@ export async function run(argv=process.argv.slice(2), cwd=process.cwd()) {
       const runningPackage=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
       if (!fs.existsSync(localPackage) || fs.realpathSync(localPackage)!==fs.realpathSync(runningPackage)) throw new Error('Upgrade must run from the project-local installed CLI');
       print(await upgrade(roots,{dryRun:!!o['dry-run'],version:o.version,channel:o.channel}),stringify);return;
+    }
+    case 'policy-audit':{
+      if(Object.keys(o).some(key=>!['project','state-dir','json'].includes(key)))throw new Error('Invalid policy-audit option');
+      print(policyAudit(roots),stringify);return;
     }
     case 'doctor':{
       const health=inspect(root),r=findRegistry(root),bugs=findRegistry(root,'bug');

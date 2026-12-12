@@ -129,6 +129,37 @@ test('missing focused scripts escalate to full and missing mandatory privacy blo
   assert.equal(fs.existsSync(path.join(f.stateRoot,'.autopilot')),false);
 });
 
+test('explicit lean mode blocks missing focused scripts without running full checks, while stronger gates remain',async t=>{
+  const f=fixture(t);
+  f.save(f.stateRoot,'.autopilot/config.json',{documentation:{mode:'lean'}});
+  delete f.scripts['test:affected'];
+  delete f.scripts['check:docs'];
+  f.manifest();
+  for (const [risk,tier,missing] of [['application','application','affected'],['documentation','documentation','docs']]) {
+    const preview=await f.run({risk,measure:true});
+    assert.equal(preview.status,'BLOCKED');
+    assert.equal(preview.tier,tier);
+    assert.ok(preview.blockers.includes(`Missing project script for ${missing}`));
+    assert.ok(!preview.results.some(entry=>entry.id==='full'));
+    const execution=await f.run({risk,execute:true,measure:true});
+    assert.equal(execution.executed,false);
+    assert.equal(execution.analytics.metrics.verificationInvocations.value,0);
+    assert.ok(execution.results.every(entry=>entry.status==='NOT_RUN'));
+    assert.equal(fs.existsSync(path.join(f.stateRoot,'.autopilot/backups')),false);
+  }
+  for(const opts of [{risk:'application',boundary:'pr'},{risk:'privacy'},{risk:'application',minimumRisk:'security'},{}]) {
+    const preview=await f.run(opts);
+    assert.equal(preview.status,'PREVIEW');
+    assert.deepEqual(preview.results.map(entry=>entry.id),['full','privacy']);
+  }
+  f.save(f.stateRoot,'.autopilot/config.json',{documentation:{mode:'lean'},verification:{requiredChecks:['full']}});
+  const required=await f.run({risk:'application'});
+  assert.deepEqual(required.results.map(entry=>entry.id),['full','privacy']);
+  assert.equal(required.status,'PREVIEW');
+  delete f.scripts['privacy:check'];f.manifest();
+  assert.equal((await f.run({risk:'security',execute:true})).status,'BLOCKED');
+});
+
 test('npm executes only the planned source package even when workspaces are configured',async t=>{
   const f=fixture(t);
   f.save(f.sourceRoot,'package.json',{name:'synthetic-verification',scripts:f.scripts,workspaces:['packages/child']});

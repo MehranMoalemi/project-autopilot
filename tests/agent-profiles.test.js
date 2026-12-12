@@ -72,11 +72,21 @@ test('adoption and repeated updates preserve user rules, generic intake and swit
   manifest.managed['.autopilot/POLICY.md'] = sha(previousPolicy);
   fs.writeFileSync(manifestPath, JSON.stringify(manifest));
   const beforePreview = f.snapshot();
+  // Same version and valid old hashes do not establish current policy freshness.
+  const doctor=f.run('doctor','--json');
+  const health=JSON.parse(doctor.stdout);
+  assert.equal(health.status,'WARN');
+  assert.equal(health.installedVersion,health.cliVersion);
+  assert.ok(health.issues.some(issue=>issue.includes('Managed template differs from current CLI: AGENTS.md')));
+  assert.ok(health.issues.some(issue=>issue.includes('Managed template differs from current CLI: .autopilot/POLICY.md')));
+  assert.match(f.run('prompt','--agent','codex').stderr,/installed managed policy differs/);
   f.ok('update', '--dry-run');
   assert.deepEqual(f.snapshot(), beforePreview);
   f.ok('update');
   assert.equal(fs.readFileSync(agents, 'utf8'), installed);
   assert.deepEqual(fs.readFileSync(policyPath), installedPolicy);
+  // This legacy fixture has no registries; check the managed issues, not schema warnings.
+  assert.ok(!JSON.parse(f.ok('doctor','--json')).issues.some(issue=>issue.includes('Managed template differs')));
   const before = f.snapshot(false);
   assert.match(f.ok('prompt', '--agent', 'codex'), /^# Codex/);
   assert.match(f.ok('prompt', '--agent', 'claude'), /^# Claude/);
