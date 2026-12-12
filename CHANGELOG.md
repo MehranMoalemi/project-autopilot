@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.0-beta.6]
 
 ### Fixed
 - Detect stale managed policy templates even when installed version and manifest hashes agree; require a guarded update before generating a current agent profile.
